@@ -72,6 +72,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.androidx.exifinterface)
 
+    // Notificaciones en segundo plano (revisiones periódicas)
+    implementation(libs.androidx.work.runtime.ktx)
+
     // Hilt
     implementation(libs.hilt.android)
     implementation(libs.androidx.hilt.navigation.compose)
