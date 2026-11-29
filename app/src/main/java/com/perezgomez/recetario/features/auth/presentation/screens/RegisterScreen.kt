@@ -54,6 +54,8 @@ import com.perezgomez.recetario.ui.theme.CremaPapel
 import com.perezgomez.recetario.ui.theme.CremaVainilla
 import com.perezgomez.recetario.ui.theme.RecetarioTheme
 import com.perezgomez.recetario.ui.theme.RojoCereza
+import com.perezgomez.recetario.ui.theme.RojoError
+import com.perezgomez.recetario.ui.theme.RosaErrorFondo
 import com.perezgomez.recetario.ui.theme.TextoPrincipal
 import com.perezgomez.recetario.ui.theme.TextoSecundario
 
@@ -236,12 +238,12 @@ fun RegisterContent(
                         if (state.error != null) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.errorContainer,
+                                color = RosaErrorFondo,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
                                     text = state.error,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    color = RojoError,
                                     style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(10.dp),
                                 )

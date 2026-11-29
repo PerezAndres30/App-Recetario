@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -67,6 +68,7 @@ import com.perezgomez.recetario.ui.theme.CremaVainilla
 import com.perezgomez.recetario.ui.theme.RecetarioTheme
 import com.perezgomez.recetario.ui.theme.RojoCereza
 import com.perezgomez.recetario.ui.theme.TextoPrincipal
+import com.perezgomez.recetario.ui.theme.TextoSecundario
 
 @Immutable
 data class FavoritoTarjetaUi(
@@ -142,7 +144,7 @@ fun FavoritosContent(
     val minCelda = if (densidad.fontScale > 1.3f) 260.dp else 160.dp
 
     Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+        containerColor = CremaVainilla,
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             EncabezadoEditorial(
@@ -176,7 +178,7 @@ fun FavoritosContent(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.Logout,
                             contentDescription = "Cerrar sesión",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = TextoPrincipal,
                         )
                     }
                 },
@@ -234,13 +236,13 @@ fun FavoritosContent(
                         Text(
                             text = "Aún no tienes recetas en Favoritos",
                             style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = RojoCereza,
                             textAlign = TextAlign.Center,
                         )
                         Text(
                             text = "Explora el catálogo y toca el marcador en cualquier receta que quieras conservar a la mano.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = TextoSecundario,
                             textAlign = TextAlign.Center,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
@@ -249,7 +251,7 @@ fun FavoritosContent(
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = RojoCereza,
-                                contentColor = CremaVainilla,
+                                contentColor = Color.White,
                             ),
                             modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                         ) {

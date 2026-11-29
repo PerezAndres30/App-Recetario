@@ -56,6 +56,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -293,7 +294,7 @@ fun FormContent(
                                     shape = RoundedCornerShape(50),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = RojoCereza,
-                                        selectedLabelColor = CremaVainilla,
+                                        selectedLabelColor = Color.White,
                                         containerColor = CremaPapel,
                                         labelColor = TextoPrincipal,
                                     ),
@@ -552,7 +553,7 @@ fun FormContent(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = RojoCereza,
-                        contentColor = CremaVainilla,
+                        contentColor = Color.White,
                     ),
                     modifier = Modifier
                         .fillMaxWidth()

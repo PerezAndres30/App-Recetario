@@ -55,6 +55,10 @@ import com.perezgomez.recetario.ui.theme.BordeEditorial
 import com.perezgomez.recetario.ui.theme.CremaCalida
 import com.perezgomez.recetario.ui.theme.CremaPapel
 import com.perezgomez.recetario.ui.theme.RojoCereza
+import com.perezgomez.recetario.ui.theme.RojoError
+import com.perezgomez.recetario.ui.theme.RosaErrorFondo
+import com.perezgomez.recetario.ui.theme.TextoPrincipal
+import com.perezgomez.recetario.ui.theme.TextoSecundario
 import java.io.File
 
 @Composable
@@ -82,7 +86,7 @@ fun CampoTexto(
         } else {
             null
         },
-        textStyle = textStyle,
+        textStyle = textStyle.copy(color = TextoPrincipal),
         singleLine = unaLinea,
         minLines = lineasMinimas,
         enabled = habilitado,
@@ -91,13 +95,42 @@ fun CampoTexto(
         trailingIcon = trailingIcon,
         shape = RoundedCornerShape(14.dp),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedBorderColor = RojoCereza,
-            focusedLabelColor = RojoCereza,
-            cursorColor = RojoCereza,
-            unfocusedBorderColor = BordeEditorial,
+            focusedTextColor = TextoPrincipal,
+            unfocusedTextColor = TextoPrincipal,
+            disabledTextColor = TextoSecundario.copy(alpha = 0.6f),
+            errorTextColor = TextoPrincipal,
+
             focusedContainerColor = CremaPapel,
-            unfocusedContainerColor = CremaPapel.copy(alpha = 0.72f),
+            unfocusedContainerColor = CremaPapel,
             disabledContainerColor = CremaCalida.copy(alpha = 0.45f),
+            errorContainerColor = CremaPapel,
+
+            cursorColor = RojoCereza,
+            errorCursorColor = RojoCereza,
+
+            focusedBorderColor = RojoCereza,
+            unfocusedBorderColor = BordeEditorial,
+            disabledBorderColor = BordeEditorial.copy(alpha = 0.5f),
+            errorBorderColor = RojoError,
+
+            focusedLabelColor = RojoCereza,
+            unfocusedLabelColor = TextoSecundario,
+            disabledLabelColor = TextoSecundario.copy(alpha = 0.5f),
+            errorLabelColor = RojoError,
+
+            focusedPlaceholderColor = TextoSecundario.copy(alpha = 0.7f),
+            unfocusedPlaceholderColor = TextoSecundario.copy(alpha = 0.7f),
+            disabledPlaceholderColor = TextoSecundario.copy(alpha = 0.4f),
+            errorPlaceholderColor = TextoSecundario.copy(alpha = 0.7f),
+
+            focusedSupportingTextColor = TextoSecundario,
+            unfocusedSupportingTextColor = TextoSecundario,
+            errorSupportingTextColor = RojoError,
+
+            focusedTrailingIconColor = RojoCereza,
+            unfocusedTrailingIconColor = TextoSecundario,
+            disabledTrailingIconColor = TextoSecundario.copy(alpha = 0.4f),
+            errorTrailingIconColor = RojoError,
         ),
         modifier = modifier.fillMaxWidth(),
     )
@@ -111,14 +144,14 @@ fun PantallaCargando(modifier: Modifier = Modifier) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.primary,
+                color = RojoCereza,
                 strokeWidth = 2.5.dp,
                 modifier = Modifier.size(34.dp),
             )
             Text(
                 text = "Abriendo el recetario…",
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
+                color = RojoCereza,
             )
         }
     }
@@ -134,8 +167,8 @@ fun PantallaError(mensaje: String, onReintentar: () -> Unit, modifier: Modifier 
     ) {
         Surface(
             shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.errorContainer,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+            color = RosaErrorFondo,
+            border = BorderStroke(1.dp, RojoError.copy(alpha = 0.35f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -146,21 +179,21 @@ fun PantallaError(mensaje: String, onReintentar: () -> Unit, modifier: Modifier 
                 Icon(
                     imageVector = Icons.Default.ErrorOutline,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = RojoError,
                     modifier = Modifier.size(40.dp),
                 )
                 Spacer(modifier = Modifier.height(12.dp))
                 Text(
                     text = "No se pudo cargar la página",
                     style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = RojoError,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = mensaje,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = TextoPrincipal,
                     textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(18.dp))
@@ -168,8 +201,8 @@ fun PantallaError(mensaje: String, onReintentar: () -> Unit, modifier: Modifier 
                     onClick = onReintentar,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        containerColor = RojoCereza,
+                        contentColor = Color.White,
                     ),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
@@ -190,18 +223,18 @@ fun ConfirmarEliminarDialog(
     AlertDialog(
         onDismissRequest = { if (!cargando) onCancelar() },
         shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = CremaPapel,
         icon = {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.errorContainer,
+                color = RosaErrorFondo,
                 modifier = Modifier.size(52.dp),
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.error,
+                        tint = RojoError,
                         modifier = Modifier.size(26.dp),
                     )
                 }
@@ -211,6 +244,7 @@ fun ConfirmarEliminarDialog(
             Text(
                 text = "Eliminar receta",
                 style = MaterialTheme.typography.titleLarge,
+                color = TextoPrincipal,
                 textAlign = TextAlign.Center,
             )
         },
@@ -218,6 +252,7 @@ fun ConfirmarEliminarDialog(
             Text(
                 text = "¿Seguro que deseas eliminar \"$titulo\"? Esta acción es permanente y no se puede deshacer.",
                 style = MaterialTheme.typography.bodyMedium,
+                color = TextoSecundario,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -228,8 +263,8 @@ fun ConfirmarEliminarDialog(
                 enabled = !cargando,
                 shape = RoundedCornerShape(50),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+                    containerColor = RojoError,
+                    contentColor = Color.White,
                 ),
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             ) {
@@ -241,12 +276,16 @@ fun ConfirmarEliminarDialog(
                 onClick = onCancelar,
                 enabled = !cargando,
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                border = BorderStroke(1.dp, BordeEditorial),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = CremaPapel,
+                    contentColor = TextoPrincipal,
+                ),
                 modifier = Modifier.defaultMinSize(minHeight = 48.dp),
             ) {
                 Text(
                     text = "Cancelar",
-                    color = MaterialTheme.colorScheme.onSurface,
+                    color = TextoPrincipal,
                 )
             }
         },
@@ -364,13 +403,13 @@ fun SeccionFoto(
                     Text(
                         text = "Fotografía de portada (opcional)",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = TextoPrincipal,
                         textAlign = TextAlign.Center,
                     )
                     Text(
                         text = "Toma una foto recién servida o elige una de tu galería",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = TextoSecundario,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -422,7 +461,7 @@ fun SeccionFoto(
                 onClick = onQuitarFoto,
                 enabled = habilitado,
                 shape = RoundedCornerShape(50),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, RojoError.copy(alpha = 0.45f)),
                 colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -431,11 +470,11 @@ fun SeccionFoto(
                 Icon(
                     imageVector = Icons.Filled.Delete,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.error,
+                    tint = RojoError,
                     modifier = Modifier.size(17.dp),
                 )
                 Spacer(Modifier.size(6.dp))
-                Text("Quitar foto", color = MaterialTheme.colorScheme.error)
+                Text("Quitar foto", color = RojoError)
             }
         }
     }

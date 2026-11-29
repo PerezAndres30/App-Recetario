@@ -25,8 +25,8 @@ val AzulPastelSuave = Color(0xFFDCE8F4)
 val AzulTinta = Color(0xFF23405C)
 
 val TextoPrincipal = Color(0xFF302328)
-val TextoSecundario = Color(0xFF68555C)
-val BordeEditorial = Color(0xFFE7D6C4)
+val TextoSecundario = Color(0xFF70555B)
+val BordeEditorial = Color(0xFFE5CDBF)
 val BordeRosa = Color(0xFFEFC4D1)
 
 val RojoError = Color(0xFFB3261E)
