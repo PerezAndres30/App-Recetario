@@ -55,6 +55,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -503,7 +504,7 @@ private fun DetalleCuerpo(
                                 SelloEditorial(
                                     texto = "EN LECTURA",
                                     fondo = RojoCereza,
-                                    textoColor = CremaVainilla,
+                                    textoColor = Color.White,
                                 )
                             }
                             Text(
@@ -573,7 +574,7 @@ private fun SeccionLecturaVoz(
 
     val colorBadgeTexto = when (ttsState.etapa) {
         EtapaLectura.INACTIVO -> TextoPrincipal
-        EtapaLectura.INTRODUCCION, EtapaLectura.PASO -> CremaVainilla
+        EtapaLectura.INTRODUCCION, EtapaLectura.PASO -> Color.White
         EtapaLectura.FINALIZADO -> RojoCerezaOscuro
     }
 
@@ -765,7 +766,7 @@ private fun BotonTtsPrimario(
         shape = RoundedCornerShape(50),
         colors = ButtonDefaults.buttonColors(
             containerColor = RojoCereza,
-            contentColor = CremaVainilla,
+            contentColor = Color.White,
         ),
         contentPadding = contentPadding,
         modifier = modifier.defaultMinSize(minHeight = 48.dp),

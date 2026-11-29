@@ -47,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -231,13 +232,13 @@ fun HomeContent(
                                 Icon(
                                     Icons.AutoMirrored.Filled.Login,
                                     contentDescription = null,
-                                    tint = CremaVainilla,
+                                    tint = Color.White,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     text = "Iniciar sesión",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = CremaVainilla,
+                                    color = Color.White,
                                 )
                             }
                         }
@@ -276,7 +277,7 @@ fun HomeContent(
                     onClick = onNuevaReceta,
                     shape = RoundedCornerShape(50),
                     containerColor = RojoCereza,
-                    contentColor = CremaVainilla,
+                    contentColor = Color.White,
                     icon = {
                         Icon(
                             Icons.Default.Add,
@@ -475,7 +476,7 @@ private fun EstadoVacioEditorial(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = RojoCereza,
-                        contentColor = CremaPapel,
+                        contentColor = Color.White,
                     ),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
@@ -489,7 +490,7 @@ private fun EstadoVacioEditorial(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = RojoCereza,
-                        contentColor = CremaPapel,
+                        contentColor = Color.White,
                     ),
                     modifier = Modifier.defaultMinSize(minHeight = 48.dp),
                 ) {
