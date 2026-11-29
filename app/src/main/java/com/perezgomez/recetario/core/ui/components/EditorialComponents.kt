@@ -65,6 +65,7 @@ import com.perezgomez.recetario.ui.theme.RojoCereza
 import com.perezgomez.recetario.ui.theme.RosaFresa
 import com.perezgomez.recetario.ui.theme.RosaFresaSuave
 import com.perezgomez.recetario.ui.theme.TextoPrincipal
+import com.perezgomez.recetario.ui.theme.TextoSecundario
 
 /** Separador ondulado fino y elegante para transiciones editoriales. */
 @Composable
@@ -210,7 +211,7 @@ fun EncabezadoEditorial(
                 Text(
                     text = titulo,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = RojoCereza,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -218,7 +219,7 @@ fun EncabezadoEditorial(
                     Text(
                         text = subtitulo,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = TextoSecundario,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -269,7 +270,7 @@ fun BotonLikeReceta(
                 Icon(
                     imageVector = if (seleccionado) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                     contentDescription = null,
-                    tint = if (seleccionado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (seleccionado) RojoCereza else TextoSecundario,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
@@ -277,7 +278,7 @@ fun BotonLikeReceta(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
                     ),
-                    color = if (seleccionado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (seleccionado) RojoCereza else TextoSecundario,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -297,7 +298,7 @@ fun BotonLikeReceta(
             Icon(
                 imageVector = if (seleccionado) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
                 contentDescription = null,
-                tint = if (seleccionado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (seleccionado) RojoCereza else TextoSecundario,
                 modifier = Modifier.size(18.dp),
             )
             Text(
@@ -305,7 +306,7 @@ fun BotonLikeReceta(
                 style = MaterialTheme.typography.labelMedium.copy(
                     fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
                 ),
-                color = if (seleccionado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (seleccionado) RojoCereza else TextoSecundario,
                 maxLines = 1,
                 softWrap = false,
             )
@@ -346,7 +347,7 @@ fun BotonFavoritoReceta(
                 Icon(
                     imageVector = if (guardado) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                     contentDescription = null,
-                    tint = if (guardado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = if (guardado) RojoCereza else TextoSecundario,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
@@ -354,7 +355,7 @@ fun BotonFavoritoReceta(
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (guardado) FontWeight.Bold else FontWeight.Medium,
                     ),
-                    color = if (guardado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (guardado) RojoCereza else TextoSecundario,
                     maxLines = 1,
                     softWrap = false,
                 )
@@ -368,7 +369,7 @@ fun BotonFavoritoReceta(
             Icon(
                 imageVector = if (guardado) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
                 contentDescription = etiqueta,
-                tint = if (guardado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (guardado) RojoCereza else TextoSecundario,
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -430,7 +431,7 @@ fun TarjetaRecetaCatalogo(
         Text(
             text = receta.titulo,
             style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground,
+            color = TextoPrincipal,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
@@ -445,13 +446,13 @@ fun TarjetaRecetaCatalogo(
             Icon(
                 imageVector = Icons.Default.Schedule,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = TextoSecundario,
                 modifier = Modifier.size(13.dp),
             )
             Text(
                 text = "${receta.tiempoMinutos} min · ${receta.porciones} porc.",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = TextoSecundario,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -487,7 +488,7 @@ fun TarjetaRecetaCatalogo(
                     Icon(
                         imageVector = Icons.Default.Delete,
                         contentDescription = "Eliminar receta",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = TextoSecundario,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -579,7 +580,7 @@ private fun ItemNavegacionEditorial(
             Icon(
                 imageVector = icono,
                 contentDescription = null,
-                tint = if (seleccionado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = if (seleccionado) RojoCereza else TextoSecundario,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -589,7 +590,7 @@ private fun ItemNavegacionEditorial(
                     fontWeight = if (seleccionado) FontWeight.Bold else FontWeight.Medium,
                     letterSpacing = 0.sp,
                 ),
-                color = if (seleccionado) RojoCereza else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (seleccionado) RojoCereza else TextoSecundario,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
