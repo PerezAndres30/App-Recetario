@@ -277,7 +277,7 @@ class RecetarioInstrumentedTest {
 
         // 2) Iniciar sesión y guardar receta ajena en Favoritos
         composeRule.onNodeWithText("Iniciar sesión").performClick()
-        esperarTexto("Bienvenido de vuelta")
+        esperarTexto("Bienvenido")
         composeRule.onNodeWithText("Correo").performTextInput("carlos@test.com")
         composeRule.onNodeWithText("Contraseña").performTextInput("Password123")
         composeRule.onNodeWithText("Iniciar sesión").performScrollTo().performClick()
