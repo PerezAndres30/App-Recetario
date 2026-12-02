@@ -23,6 +23,7 @@ object DatabaseModule {
         RecetarioDatabase::class.java,
         RecetarioDatabase.NOMBRE_BD,
     )
+        .addMigrations(RecetarioDatabase.MIGRATION_1_2)
         .fallbackToDestructiveMigration()
         .build()
 

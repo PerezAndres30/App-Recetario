@@ -37,6 +37,8 @@ data class RecetaEntity(
     val likesCount: Int,
     val enCatalogoPublico: Boolean,
     val actualizadoLocalEn: Long,
+    val autorId: String? = null,
+    val autorNombre: String? = null,
 )
 
 /**

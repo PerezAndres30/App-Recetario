@@ -27,6 +27,9 @@ data class Receta(
     val likesCount: Int = 0,
     val leDiLike: Boolean = false,
     val esFavorito: Boolean = false,
+    /** Metadatos opcionales del autor (null mientras el backend no exponga autoría pública). */
+    val autorId: String? = null,
+    val autorNombre: String? = null,
 )
 
 data class ResultadoLike(

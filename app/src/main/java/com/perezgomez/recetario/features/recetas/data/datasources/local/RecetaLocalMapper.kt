@@ -36,6 +36,8 @@ fun Receta.toEntity(
     likesCount = likesCount.coerceAtLeast(0),
     enCatalogoPublico = enCatalogoPublico,
     actualizadoLocalEn = actualizadoLocalEn,
+    autorId = autorId,
+    autorNombre = autorNombre,
 )
 
 fun Receta.toEstadoUsuarioEntity(
@@ -71,6 +73,8 @@ fun RecetaConEstadoRow.toDomain(): Receta = Receta(
     likesCount = receta.likesCount.coerceAtLeast(0),
     leDiLike = leDiLike ?: false,
     esFavorito = esFavorito ?: false,
+    autorId = receta.autorId,
+    autorNombre = receta.autorNombre,
 )
 
 fun List<RecetaConEstadoRow>.toDomainList(): List<Receta> = map { it.toDomain() }
