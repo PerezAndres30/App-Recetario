@@ -120,9 +120,11 @@ class OfflineRoomTtsInstrumentedTest {
         esperarTexto("4 piezas de Jitomates maduros")
         guardarCaptura("u4_offline_02_detalle_ingredientes_pasos.png")
 
-        // Activar TextToSpeech real sin conexión
+        // Activar TextToSpeech real sin conexión (desplazar ingredientes en pantalla para despejar Snackbar)
+        composeRule.onNodeWithText("4 piezas de Jitomates maduros").performScrollTo()
         composeRule.onNodeWithText("Reproducir").performScrollTo().performClick()
         esperarTexto("Leyendo introducción")
+        composeRule.onNodeWithText("4 piezas de Jitomates maduros").performScrollTo()
         composeRule.onNodeWithText("Continuar").performScrollTo().performClick()
         esperarTexto("Paso 1 de 3")
         composeRule.onNodeWithText("EN LECTURA").performScrollTo().assertIsDisplayed()

@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.di
 
 import com.perezgomez.recetario.core.di.ConnectivityModule
+import com.perezgomez.recetario.core.domain.error.AppException
 import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.core.network.TokenProvider
 import com.perezgomez.recetario.core.network.VisitorTokenProvider
@@ -9,6 +10,9 @@ import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.follow.di.FollowModule
+import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
+import com.perezgomez.recetario.features.follow.domain.repositories.FollowRepository
 import com.perezgomez.recetario.features.recetas.di.RecetasRepositoryModule
 import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
 import com.perezgomez.recetario.features.recetas.domain.entities.EventoSocialReceta
@@ -34,7 +38,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 /**
  * Repositorios simulados exclusivamente para pruebas instrumentadas en src/androidTest.
@@ -174,6 +180,8 @@ class FakeAndroidRecetaRepository @Inject constructor() : RecetaRepository {
             favorita = false,
             creadaEn = "2026-11-20T10:00:00Z",
             esPropia = false,
+            autorId = "chef-sofia",
+            autorNombre = "Chef Sofía",
         )
 
         val propia = Receta(
@@ -196,6 +204,8 @@ class FakeAndroidRecetaRepository @Inject constructor() : RecetaRepository {
             favorita = true,
             creadaEn = "2026-11-24T09:00:00Z",
             esPropia = true,
+            autorId = "user-1",
+            autorNombre = "Chef Carlos",
         )
 
         recetas.addAll(listOf(comunitaria, propia))
@@ -340,12 +350,58 @@ class FakeAndroidProcesadorImagen @Inject constructor() : ProcesadorImagen {
     override fun descartar(ruta: String) = Unit
 }
 
+@Singleton
+class FakeAndroidFollowRepository @Inject constructor(
+    private val session: InMemorySessionStorage,
+) : FollowRepository {
+    private val seguidosPorUsuario = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
+    var simularError: Boolean = false
+    var mensajeError: String = "No se pudo actualizar el seguimiento en este momento."
+
+    fun reiniciar() {
+        seguidosPorUsuario.value = emptyMap()
+        simularError = false
+    }
+
+    override fun observarEstadoSeguimiento(cocineroId: String): Flow<EstadoSeguimiento> {
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return flowOf(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = false, esSimulado = false))
+        return seguidosPorUsuario.map { mapa ->
+            EstadoSeguimiento(
+                cocineroId = cocineroId,
+                siguiendo = mapa[userId]?.contains(cocineroId) == true,
+                esSimulado = true,
+            )
+        }
+    }
+
+    override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> = actualizar(cocineroId, true)
+
+    override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> = actualizar(cocineroId, false)
+
+    private fun actualizar(cocineroId: String, seguir: Boolean): Result<EstadoSeguimiento> {
+        if (simularError) return Result.failure(AppException(mensajeError))
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return Result.failure(AppException("Inicia sesión para seguir a otros cocineros."))
+        if (userId == cocineroId) return Result.failure(AppException("No puedes seguirte a ti mismo."))
+        seguidosPorUsuario.update { mapa ->
+            val actuales = mapa[userId].orEmpty()
+            mapa + (userId to if (seguir) actuales + cocineroId else actuales - cocineroId)
+        }
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = seguir, esSimulado = true))
+    }
+}
+
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
-    replaces = [AuthRepositoryModule::class, RecetasRepositoryModule::class, ConnectivityModule::class],
+    replaces = [AuthRepositoryModule::class, RecetasRepositoryModule::class, ConnectivityModule::class, FollowModule::class],
 )
 abstract class FakeTestRepositoriesModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindFollowRepository(impl: FakeAndroidFollowRepository): FollowRepository
 
     @Binds
     @Singleton
