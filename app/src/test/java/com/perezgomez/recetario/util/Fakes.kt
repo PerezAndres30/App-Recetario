@@ -4,10 +4,15 @@ import com.perezgomez.recetario.core.domain.error.AppException
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEngine
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEventListener
+import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaConEstadoRow
+import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaDao
+import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaEntity
+import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaEstadoUsuarioEntity
 import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
 import com.perezgomez.recetario.features.recetas.domain.entities.EventoSocialReceta
 import com.perezgomez.recetario.features.recetas.domain.entities.ImagenSubida
@@ -27,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 
 class FakeRecetaRepository : RecetaRepository {
@@ -39,7 +45,30 @@ class FakeRecetaRepository : RecetaRepository {
     private val _eventosSociales = MutableSharedFlow<EventoSocialReceta>(extraBufferCapacity = 32)
     override val eventosSociales: Flow<EventoSocialReceta> = _eventosSociales.asSharedFlow()
 
+    private val _cacheLocal = MutableStateFlow<List<Receta>>(emptyList())
+
+    /** Siembra recetas directamente en la caché local simulada (sin llamada remota). */
+    fun sembrarCache(vararg items: Receta) {
+        _cacheLocal.value = items.toList()
+    }
+
+    fun limpiarCache() {
+        _cacheLocal.value = emptyList()
+    }
+
+    override fun observarCatalogo(): Flow<List<Receta>> = _cacheLocal.asStateFlow()
+
+    override fun observarMisRecetas(): Flow<List<Receta>> =
+        _cacheLocal.map { lista -> lista.filter { it.esPropia } }
+
+    override fun observarFavoritos(): Flow<List<Receta>> =
+        _cacheLocal.map { lista -> lista.filter { it.esFavorito } }
+
+    override fun observarReceta(id: String): Flow<Receta?> =
+        _cacheLocal.map { lista -> lista.find { it.id == id } }
+
     var llamadasListar: Int = 0
+    var llamadasObtener: Int = 0
     var llamadasListarFavoritos: Int = 0
     var llamadasCrear: Int = 0
     var llamadasActualizar: Int = 0
@@ -55,18 +84,36 @@ class FakeRecetaRepository : RecetaRepository {
     private fun errorSimulado(): Throwable =
         if (simularUnauthorized) UnauthorizedException("Tu sesión expiró.") else AppException(mensajeError)
 
+    private fun sincronizarEnCache(item: Receta) {
+        _cacheLocal.update { actual ->
+            val idx = actual.indexOfFirst { it.id == item.id }
+            if (idx >= 0) actual.toMutableList().apply { this[idx] = item } else actual + item
+        }
+    }
+
     override suspend fun listar(soloMias: Boolean): Result<List<Receta>> {
         llamadasListar++
         ultimoSoloMias = soloMias
-        return if (deberiaFallar || simularUnauthorized) Result.failure(errorSimulado())
-        else Result.success(if (soloMias) recetas.filter { it.esPropia } else recetas.toList())
+        if (deberiaFallar || simularUnauthorized) return Result.failure(errorSimulado())
+        val resultado = if (soloMias) recetas.filter { it.esPropia } else recetas.toList()
+        if (soloMias) {
+            _cacheLocal.update { actual ->
+                val ajenas = actual.filterNot { it.esPropia }
+                (ajenas + resultado).distinctBy { it.id }
+            }
+        } else {
+            _cacheLocal.value = resultado
+        }
+        return Result.success(resultado)
     }
 
     override suspend fun obtener(id: String): Result<Receta> {
+        llamadasObtener++
         val receta = recetas.find { it.id == id }
         return if (deberiaFallar || simularUnauthorized || receta == null) {
             Result.failure(errorSimulado())
         } else {
+            sincronizarEnCache(receta)
             Result.success(receta)
         }
     }
@@ -81,6 +128,7 @@ class FakeRecetaRepository : RecetaRepository {
                 esPropia = true,
             )
             recetas.add(creada)
+            sincronizarEnCache(creada)
             Result.success(creada)
         }
     }
@@ -118,6 +166,7 @@ class FakeRecetaRepository : RecetaRepository {
             }
             val index = recetas.indexOfFirst { it.id == receta.id }
             if (index != -1) recetas[index] = resultado
+            sincronizarEnCache(resultado)
             Result.success(resultado)
         }
     }
@@ -128,6 +177,7 @@ class FakeRecetaRepository : RecetaRepository {
             Result.failure(errorSimulado())
         } else {
             recetas.removeAll { it.id == id }
+            _cacheLocal.update { lista -> lista.filterNot { it.id == id } }
             _eventosSociales.tryEmit(EventoSocialReceta.RecetaEliminada(id))
             Result.success(Unit)
         }
@@ -135,8 +185,15 @@ class FakeRecetaRepository : RecetaRepository {
 
     override suspend fun listarFavoritos(): Result<List<Receta>> {
         llamadasListarFavoritos++
-        return if (deberiaFallar || simularUnauthorized) Result.failure(errorSimulado())
-        else Result.success(recetas.filter { it.esFavorito })
+        if (deberiaFallar || simularUnauthorized) return Result.failure(errorSimulado())
+        val favs = recetas.filter { it.esFavorito }
+        _cacheLocal.update { actual ->
+            val noFavs = actual.map { it.copy(esFavorito = false) }
+            val mapa = noFavs.associateBy { it.id }.toMutableMap()
+            favs.forEach { mapa[it.id] = it.copy(esFavorito = true) }
+            mapa.values.toList()
+        }
+        return Result.success(favs)
     }
 
     override suspend fun darLike(recetaId: String): Result<ResultadoLike> {
@@ -147,6 +204,7 @@ class FakeRecetaRepository : RecetaRepository {
         val actual = recetas[idx]
         val actualizada = if (actual.leDiLike) actual else actual.copy(likesCount = actual.likesCount + 1, leDiLike = true)
         recetas[idx] = actualizada
+        sincronizarEnCache(actualizada)
         val res = ResultadoLike(recetaId, actualizada.likesCount, actualizada.leDiLike)
         _eventosSociales.tryEmit(EventoSocialReceta.LikeActualizado(recetaId, res.likesCount, res.leDiLike))
         return Result.success(res)
@@ -160,6 +218,7 @@ class FakeRecetaRepository : RecetaRepository {
         val actual = recetas[idx]
         val actualizada = if (!actual.leDiLike) actual else actual.copy(likesCount = (actual.likesCount - 1).coerceAtLeast(0), leDiLike = false)
         recetas[idx] = actualizada
+        sincronizarEnCache(actualizada)
         val res = ResultadoLike(recetaId, actualizada.likesCount, actualizada.leDiLike)
         _eventosSociales.tryEmit(EventoSocialReceta.LikeActualizado(recetaId, res.likesCount, res.leDiLike))
         return Result.success(res)
@@ -170,7 +229,9 @@ class FakeRecetaRepository : RecetaRepository {
         if (retardoSocialMs > 0) delay(retardoSocialMs)
         val idx = recetas.indexOfFirst { it.id == recetaId }
         if (deberiaFallar || simularUnauthorized || idx == -1) return Result.failure(errorSimulado())
-        recetas[idx] = recetas[idx].copy(esFavorito = true)
+        val actualizada = recetas[idx].copy(esFavorito = true)
+        recetas[idx] = actualizada
+        sincronizarEnCache(actualizada)
         _eventosSociales.tryEmit(EventoSocialReceta.FavoritoActualizado(recetaId, true))
         return Result.success(true)
     }
@@ -180,7 +241,9 @@ class FakeRecetaRepository : RecetaRepository {
         if (retardoSocialMs > 0) delay(retardoSocialMs)
         val idx = recetas.indexOfFirst { it.id == recetaId }
         if (deberiaFallar || simularUnauthorized || idx == -1) return Result.failure(errorSimulado())
-        recetas[idx] = recetas[idx].copy(esFavorito = false)
+        val actualizada = recetas[idx].copy(esFavorito = false)
+        recetas[idx] = actualizada
+        sincronizarEnCache(actualizada)
         _eventosSociales.tryEmit(EventoSocialReceta.FavoritoActualizado(recetaId, false))
         return Result.success(false)
     }
@@ -380,5 +443,170 @@ class FakeRecetaTtsService : RecetaTtsService {
 
     fun emitirEstado(nuevoEstado: EstadoLectura) {
         _estado.value = nuevoEstado
+    }
+}
+
+class FakeObservadorConectividad(
+    conectadoInicial: Boolean = true,
+) : ObservadorConectividad {
+    private val _estaConectado = MutableStateFlow(conectadoInicial)
+    override val estaConectado: StateFlow<Boolean> = _estaConectado.asStateFlow()
+
+    private val _reconexion = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val reconexion: Flow<Unit> = _reconexion.asSharedFlow()
+
+    fun establecerConectividad(conectado: Boolean) {
+        val previo = _estaConectado.value
+        _estaConectado.value = conectado
+        if (!previo && conectado) {
+            _reconexion.tryEmit(Unit)
+        }
+    }
+}
+
+/** Implementación en memoria de [RecetaDao] para pruebas unitarias JVM de [RecetaRepositoryImpl]. */
+class FakeRecetaDao : RecetaDao {
+
+    private data class Snapshot(
+        val recetas: Map<String, RecetaEntity> = emptyMap(),
+        val estados: Map<Pair<String, String>, RecetaEstadoUsuarioEntity> = emptyMap(),
+    )
+
+    private val state = MutableStateFlow(Snapshot())
+
+    private fun Snapshot.construirRow(entity: RecetaEntity, actorKey: String): RecetaConEstadoRow {
+        val estado = estados[actorKey to entity.id]
+        return RecetaConEstadoRow(
+            receta = entity,
+            esPropia = estado?.esPropia,
+            esFavorito = estado?.esFavorito,
+            leDiLike = estado?.leDiLike,
+            favorita = estado?.favorita,
+        )
+    }
+
+    private fun List<RecetaConEstadoRow>.ordenarEditorial(): List<RecetaConEstadoRow> =
+        sortedWith(
+            compareByDescending<RecetaConEstadoRow> { it.receta.actualizadaEn }
+                .thenByDescending { it.receta.creadaEn }
+                .thenBy { it.receta.titulo },
+        )
+
+    override fun observarCatalogo(actorKey: String): Flow<List<RecetaConEstadoRow>> =
+        state.map { snap ->
+            snap.recetas.values
+                .filter { it.enCatalogoPublico }
+                .map { snap.construirRow(it, actorKey) }
+                .ordenarEditorial()
+        }
+
+    override fun observarMisRecetas(actorKey: String): Flow<List<RecetaConEstadoRow>> =
+        state.map { snap ->
+            snap.estados.values
+                .filter { it.actorKey == actorKey && it.esPropia && it.enMisRecetas }
+                .mapNotNull { estado -> snap.recetas[estado.recetaId]?.let { snap.construirRow(it, actorKey) } }
+                .ordenarEditorial()
+        }
+
+    override fun observarFavoritos(actorKey: String): Flow<List<RecetaConEstadoRow>> =
+        state.map { snap ->
+            snap.estados.values
+                .filter { it.actorKey == actorKey && it.esFavorito && it.enFavoritos }
+                .mapNotNull { estado -> snap.recetas[estado.recetaId]?.let { snap.construirRow(it, actorKey) } }
+                .ordenarEditorial()
+        }
+
+    override fun observarPorId(id: String, actorKey: String): Flow<RecetaConEstadoRow?> =
+        state.map { snap -> snap.recetas[id]?.let { snap.construirRow(it, actorKey) } }
+
+    override suspend fun obtenerPorId(id: String, actorKey: String): RecetaConEstadoRow? {
+        val snap = state.value
+        return snap.recetas[id]?.let { snap.construirRow(it, actorKey) }
+    }
+
+    override suspend fun estaEnCatalogoPublico(id: String): Boolean? =
+        state.value.recetas[id]?.enCatalogoPublico
+
+    override suspend fun obtenerEstadoUsuario(actorKey: String, recetaId: String): RecetaEstadoUsuarioEntity? =
+        state.value.estados[actorKey to recetaId]
+
+    override suspend fun upsertRecetas(recetas: List<RecetaEntity>) {
+        state.update { snap ->
+            val nuevas = snap.recetas.toMutableMap()
+            recetas.forEach { nuevas[it.id] = it }
+            snap.copy(recetas = nuevas)
+        }
+    }
+
+    override suspend fun upsertReceta(receta: RecetaEntity) = upsertRecetas(listOf(receta))
+
+    override suspend fun upsertEstados(estados: List<RecetaEstadoUsuarioEntity>) {
+        state.update { snap ->
+            val nuevos = snap.estados.toMutableMap()
+            estados.forEach { nuevos[it.actorKey to it.recetaId] = it }
+            snap.copy(estados = nuevos)
+        }
+    }
+
+    override suspend fun upsertEstado(estado: RecetaEstadoUsuarioEntity) = upsertEstados(listOf(estado))
+
+    override suspend fun desmarcarCatalogoPublico() {
+        state.update { snap ->
+            snap.copy(recetas = snap.recetas.mapValues { (_, r) -> r.copy(enCatalogoPublico = false) })
+        }
+    }
+
+    override suspend fun desmarcarMisRecetas(actorKey: String) {
+        state.update { snap ->
+            snap.copy(
+                estados = snap.estados.mapValues { (k, e) ->
+                    if (k.first == actorKey) e.copy(esPropia = false, enMisRecetas = false) else e
+                },
+            )
+        }
+    }
+
+    override suspend fun desmarcarFavoritos(actorKey: String) {
+        state.update { snap ->
+            snap.copy(
+                estados = snap.estados.mapValues { (k, e) ->
+                    if (k.first == actorKey) e.copy(esFavorito = false, enFavoritos = false) else e
+                },
+            )
+        }
+    }
+
+    override suspend fun actualizarLikesCount(recetaId: String, likesCount: Int) {
+        state.update { snap ->
+            val actual = snap.recetas[recetaId] ?: return@update snap
+            snap.copy(recetas = snap.recetas + (recetaId to actual.copy(likesCount = likesCount)))
+        }
+    }
+
+    override suspend fun eliminarReceta(id: String) {
+        state.update { snap ->
+            snap.copy(
+                recetas = snap.recetas - id,
+                estados = snap.estados.filterKeys { (_, rId) -> rId != id },
+            )
+        }
+    }
+
+    override suspend fun limpiarEstadoDeActor(actorKey: String) {
+        state.update { snap ->
+            snap.copy(estados = snap.estados.filterKeys { (actor, _) -> actor != actorKey })
+        }
+    }
+
+    override suspend fun eliminarRecetasHuerfanas() {
+        state.update { snap ->
+            val referenciadas = snap.estados.values
+                .filter { it.enMisRecetas || it.enFavoritos }
+                .map { it.recetaId }
+                .toSet()
+            val retenidas = snap.recetas.filterValues { it.enCatalogoPublico || it.id in referenciadas }
+            val estadosValidos = snap.estados.filterKeys { (_, rId) -> rId in retenidas }
+            snap.copy(recetas = retenidas, estados = estadosValidos)
+        }
     }
 }

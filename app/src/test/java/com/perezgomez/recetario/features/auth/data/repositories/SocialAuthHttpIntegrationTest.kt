@@ -6,6 +6,7 @@ import com.perezgomez.recetario.core.network.AuthInterceptor
 import com.perezgomez.recetario.features.auth.data.datasources.remote.api.AuthApiService
 import com.perezgomez.recetario.features.recetas.data.datasources.remote.api.RecetaApiService
 import com.perezgomez.recetario.features.recetas.data.repositories.RecetaRepositoryImpl
+import com.perezgomez.recetario.util.FakeRecetaDao
 import com.perezgomez.recetario.util.FakeSessionStorage
 import com.perezgomez.recetario.util.FakeVisitorStorage
 import java.util.concurrent.CopyOnWriteArrayList
@@ -118,7 +119,7 @@ class SocialAuthHttpIntegrationTest {
         recetaApi = retrofit.create(RecetaApiService::class.java)
         visitorManager = VisitorIdentityManager(authApi, visitorStorage, apiCaller)
         authRepository = AuthRepositoryImpl(authApi, sessionStorage, visitorStorage, apiCaller)
-        recetaRepository = RecetaRepositoryImpl(recetaApi, sessionStorage, visitorManager, apiCaller)
+        recetaRepository = RecetaRepositoryImpl(recetaApi, FakeRecetaDao(), sessionStorage, visitorManager, apiCaller)
     }
 
     @After

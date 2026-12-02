@@ -1,5 +1,7 @@
 package com.perezgomez.recetario.di
 
+import com.perezgomez.recetario.core.di.ConnectivityModule
+import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.core.network.TokenProvider
 import com.perezgomez.recetario.core.network.VisitorTokenProvider
 import com.perezgomez.recetario.features.auth.di.AuthRepositoryModule
@@ -28,7 +30,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 
 /**
  * Repositorios simulados exclusivamente para pruebas instrumentadas en src/androidTest.
@@ -104,15 +110,50 @@ class FakeAndroidAuthRepository @Inject constructor(
 }
 
 @Singleton
+class FakeAndroidObservadorConectividad @Inject constructor() : ObservadorConectividad {
+    private val _estaConectado = MutableStateFlow(true)
+    override val estaConectado: StateFlow<Boolean> = _estaConectado.asStateFlow()
+
+    private val _reconexion = MutableSharedFlow<Unit>(extraBufferCapacity = 8)
+    override val reconexion: Flow<Unit> = _reconexion.asSharedFlow()
+
+    fun establecerConectividad(conectado: Boolean) {
+        val previo = _estaConectado.value
+        _estaConectado.value = conectado
+        if (!previo && conectado) {
+            _reconexion.tryEmit(Unit)
+        }
+    }
+}
+
+@Singleton
 class FakeAndroidRecetaRepository @Inject constructor() : RecetaRepository {
 
     val recetas = mutableListOf<Receta>()
+    var simularOffline: Boolean = false
+    private val _cache = MutableStateFlow<List<Receta>>(emptyList())
     private val _eventosSociales = MutableSharedFlow<EventoSocialReceta>(extraBufferCapacity = 32)
     override val eventosSociales: Flow<EventoSocialReceta> = _eventosSociales.asSharedFlow()
     private var contadorId = 100
 
+    private fun publicarCache() {
+        _cache.value = recetas.toList()
+    }
+
+    override fun observarCatalogo(): Flow<List<Receta>> = _cache.asStateFlow()
+
+    override fun observarMisRecetas(): Flow<List<Receta>> =
+        _cache.map { lista -> lista.filter { it.esPropia } }
+
+    override fun observarFavoritos(): Flow<List<Receta>> =
+        _cache.map { lista -> lista.filter { it.esFavorito } }
+
+    override fun observarReceta(id: String): Flow<Receta?> =
+        _cache.map { lista -> lista.find { it.id == id } }
+
     fun reiniciarDatosDePrueba() {
         recetas.clear()
+        simularOffline = false
         contadorId = 100
 
         val comunitaria = Receta(
@@ -158,14 +199,20 @@ class FakeAndroidRecetaRepository @Inject constructor() : RecetaRepository {
         )
 
         recetas.addAll(listOf(comunitaria, propia))
+        publicarCache()
     }
 
-    override suspend fun listar(soloMias: Boolean): Result<List<Receta>> =
-        Result.success(if (soloMias) recetas.filter { it.esPropia } else recetas.toList())
+    override suspend fun listar(soloMias: Boolean): Result<List<Receta>> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
+        publicarCache()
+        return Result.success(if (soloMias) recetas.filter { it.esPropia } else recetas.toList())
+    }
 
     override suspend fun obtener(id: String): Result<Receta> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         val encontrada = recetas.find { it.id == id }
         return if (encontrada != null) {
+            publicarCache()
             Result.success(encontrada)
         } else {
             Result.failure(IllegalStateException("Receta no encontrada"))
@@ -173,6 +220,7 @@ class FakeAndroidRecetaRepository @Inject constructor() : RecetaRepository {
     }
 
     override suspend fun crear(receta: Receta): Result<Receta> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         val nuevoId = "receta-creada-${++contadorId}"
         val creada = receta.copy(
             id = nuevoId,
@@ -180,10 +228,12 @@ class FakeAndroidRecetaRepository @Inject constructor() : RecetaRepository {
             esPropia = true,
         )
         recetas.add(creada)
+        publicarCache()
         return Result.success(creada)
     }
 
     override suspend fun actualizar(receta: Receta, imagen: CambioImagen): Result<Receta> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         val indice = recetas.indexOfFirst { it.id == receta.id }
         val actual = if (indice >= 0) recetas[indice] else null
         val resultado = when (imagen) {
@@ -205,53 +255,67 @@ class FakeAndroidRecetaRepository @Inject constructor() : RecetaRepository {
         }
         if (indice >= 0) {
             recetas[indice] = resultado
+            publicarCache()
         }
         return Result.success(resultado)
     }
 
     override suspend fun eliminar(id: String): Result<Unit> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         recetas.removeAll { it.id == id }
+        publicarCache()
         _eventosSociales.tryEmit(EventoSocialReceta.RecetaEliminada(id))
         return Result.success(Unit)
     }
 
-    override suspend fun listarFavoritos(): Result<List<Receta>> =
-        Result.success(recetas.filter { it.esFavorito })
+    override suspend fun listarFavoritos(): Result<List<Receta>> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
+        publicarCache()
+        return Result.success(recetas.filter { it.esFavorito })
+    }
 
     override suspend fun darLike(recetaId: String): Result<ResultadoLike> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         val i = recetas.indexOfFirst { it.id == recetaId }
         if (i < 0) return Result.failure(IllegalStateException("Receta no encontrada"))
         val actual = recetas[i]
         val actualizada = if (actual.leDiLike) actual else actual.copy(likesCount = actual.likesCount + 1, leDiLike = true)
         recetas[i] = actualizada
+        publicarCache()
         val res = ResultadoLike(recetaId, actualizada.likesCount, actualizada.leDiLike)
         _eventosSociales.tryEmit(EventoSocialReceta.LikeActualizado(recetaId, res.likesCount, res.leDiLike))
         return Result.success(res)
     }
 
     override suspend fun quitarLike(recetaId: String): Result<ResultadoLike> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         val i = recetas.indexOfFirst { it.id == recetaId }
         if (i < 0) return Result.failure(IllegalStateException("Receta no encontrada"))
         val actual = recetas[i]
         val actualizada = if (!actual.leDiLike) actual else actual.copy(likesCount = (actual.likesCount - 1).coerceAtLeast(0), leDiLike = false)
         recetas[i] = actualizada
+        publicarCache()
         val res = ResultadoLike(recetaId, actualizada.likesCount, actualizada.leDiLike)
         _eventosSociales.tryEmit(EventoSocialReceta.LikeActualizado(recetaId, res.likesCount, res.leDiLike))
         return Result.success(res)
     }
 
     override suspend fun guardarFavorito(recetaId: String): Result<Boolean> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         val i = recetas.indexOfFirst { it.id == recetaId }
         if (i < 0) return Result.failure(IllegalStateException("Receta no encontrada"))
         recetas[i] = recetas[i].copy(esFavorito = true)
+        publicarCache()
         _eventosSociales.tryEmit(EventoSocialReceta.FavoritoActualizado(recetaId, true))
         return Result.success(true)
     }
 
     override suspend fun quitarFavorito(recetaId: String): Result<Boolean> {
+        if (simularOffline) return Result.failure(IllegalStateException("Sin conexión con el servidor."))
         val i = recetas.indexOfFirst { it.id == recetaId }
         if (i < 0) return Result.failure(IllegalStateException("Receta no encontrada"))
         recetas[i] = recetas[i].copy(esFavorito = false)
+        publicarCache()
         _eventosSociales.tryEmit(EventoSocialReceta.FavoritoActualizado(recetaId, false))
         return Result.success(false)
     }
@@ -279,9 +343,13 @@ class FakeAndroidProcesadorImagen @Inject constructor() : ProcesadorImagen {
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
-    replaces = [AuthRepositoryModule::class, RecetasRepositoryModule::class],
+    replaces = [AuthRepositoryModule::class, RecetasRepositoryModule::class, ConnectivityModule::class],
 )
 abstract class FakeTestRepositoriesModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindObservadorConectividad(impl: FakeAndroidObservadorConectividad): ObservadorConectividad
 
     @Binds
     @Singleton
