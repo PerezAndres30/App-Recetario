@@ -12,6 +12,20 @@ sealed interface DetalleContenido {
 }
 
 @Immutable
+data class FollowUiState(
+    val cocineroId: String? = null,
+    val nombreAutor: String? = null,
+    val siguiendo: Boolean = false,
+    val cargando: Boolean = false,
+    val esSimulado: Boolean = false,
+    val puedeSeguir: Boolean = false,
+    val error: String? = null,
+) {
+    val mostrarSeccionAutor: Boolean
+        get() = !nombreAutor.isNullOrBlank() || !cocineroId.isNullOrBlank()
+}
+
+@Immutable
 data class DetalleUiState(
     val contenido: DetalleContenido = DetalleContenido.Cargando,
     val estaAutenticado: Boolean = false,
@@ -20,6 +34,7 @@ data class DetalleUiState(
     val sinConexion: Boolean = false,
     val procesandoLike: Boolean = false,
     val procesandoFavorito: Boolean = false,
+    val followState: FollowUiState = FollowUiState(),
     val confirmandoEliminar: Boolean = false,
     val eliminando: Boolean = false,
     val eliminada: Boolean = false,

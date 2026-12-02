@@ -24,14 +24,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,6 +91,7 @@ import com.perezgomez.recetario.ui.theme.CremaVainilla
 import com.perezgomez.recetario.ui.theme.RecetarioTheme
 import com.perezgomez.recetario.ui.theme.RojoCereza
 import com.perezgomez.recetario.ui.theme.RojoCerezaOscuro
+import com.perezgomez.recetario.ui.theme.RojoError
 import com.perezgomez.recetario.ui.theme.RosaFresa
 import com.perezgomez.recetario.ui.theme.RosaFresaSuave
 import com.perezgomez.recetario.ui.theme.TextoPrincipal
@@ -146,6 +151,7 @@ fun DetalleScreen(
         estaAutenticado = state.estaAutenticado,
         onLikeClick = viewModel::onToggleLike,
         onFavoritoClick = viewModel::onToggleFavorito,
+        onToggleSeguir = viewModel::onToggleSeguir,
     )
 
     val receta = (state.contenido as? DetalleContenido.Listo)?.receta
@@ -177,6 +183,7 @@ fun DetalleContent(
     esFavorito: Boolean? = null,
     onLikeClick: () -> Unit = {},
     onFavoritoClick: () -> Unit = {},
+    onToggleSeguir: () -> Unit = {},
 ) {
     val receta = (state.contenido as? DetalleContenido.Listo)?.receta
 
@@ -250,12 +257,14 @@ fun DetalleContent(
             is DetalleContenido.Listo -> DetalleCuerpo(
                 receta = contenido.receta,
                 ttsState = state.ttsState,
+                followState = state.followState,
                 estaAutenticado = estaAutenticado,
                 likesCount = likesCount ?: contenido.receta.likesCount,
                 leDiLike = leDiLike ?: contenido.receta.leDiLike,
                 esFavorito = esFavorito ?: contenido.receta.esFavorito,
                 onLikeClick = onLikeClick,
                 onFavoritoClick = onFavoritoClick,
+                onToggleSeguir = onToggleSeguir,
                 onReproducirTts = onReproducirTts,
                 onContinuarTts = onContinuarTts,
                 onRepetirTts = onRepetirTts,
@@ -269,12 +278,14 @@ fun DetalleContent(
 private fun DetalleCuerpo(
     receta: Receta,
     ttsState: EstadoLectura,
+    followState: FollowUiState,
     estaAutenticado: Boolean,
     likesCount: Int,
     leDiLike: Boolean,
     esFavorito: Boolean,
     onLikeClick: () -> Unit,
     onFavoritoClick: () -> Unit,
+    onToggleSeguir: () -> Unit,
     onReproducirTts: () -> Unit,
     onContinuarTts: () -> Unit,
     onRepetirTts: () -> Unit,
@@ -331,6 +342,13 @@ private fun DetalleCuerpo(
                     text = receta.descripcion,
                     style = MaterialTheme.typography.bodyLarge,
                     color = TextoSecundario,
+                )
+            }
+
+            if (followState.mostrarSeccionAutor) {
+                SeccionAutorYSeguimiento(
+                    followState = followState,
+                    onToggleSeguir = onToggleSeguir,
                 )
             }
 
@@ -806,6 +824,169 @@ private fun BotonTtsSecundario(
             icono = icono,
             texto = texto,
         )
+    }
+}
+
+@Composable
+private fun SeccionAutorYSeguimiento(
+    followState: FollowUiState,
+    onToggleSeguir: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val etiquetaAutor = followState.nombreAutor?.takeIf { it.isNotBlank() } ?: "Cocinero de la comunidad"
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = CremaPapel,
+        border = BorderStroke(1.dp, BordeEditorial),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(RosaFresaSuave),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = RojoCereza,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "COCINERO",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 1.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = TextoSecundario,
+                        )
+                        Text(
+                            text = etiquetaAutor,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextoPrincipal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                if (followState.puedeSeguir) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    BotonSeguirCocinero(
+                        siguiendo = followState.siguiendo,
+                        cargando = followState.cargando,
+                        onClick = onToggleSeguir,
+                    )
+                }
+            }
+
+            if (!followState.error.isNullOrBlank()) {
+                Text(
+                    text = followState.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RojoError,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotonSeguirCocinero(
+    siguiendo: Boolean,
+    cargando: Boolean,
+    onClick: () -> Unit,
+) {
+    if (siguiendo) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = !cargando,
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, RojoCereza),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = RosaFresaSuave,
+                contentColor = RojoCereza,
+                disabledContainerColor = RosaFresaSuave.copy(alpha = 0.6f),
+                disabledContentColor = RojoCereza.copy(alpha = 0.7f),
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+            if (cargando) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = RojoCereza,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Siguiendo",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = !cargando,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RojoCereza,
+                contentColor = Color.White,
+                disabledContainerColor = RojoCereza.copy(alpha = 0.6f),
+                disabledContentColor = Color.White.copy(alpha = 0.85f),
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+            if (cargando) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.PersonAdd,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Seguir",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

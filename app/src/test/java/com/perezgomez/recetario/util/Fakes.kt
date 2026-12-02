@@ -9,6 +9,8 @@ import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
+import com.perezgomez.recetario.features.follow.domain.repositories.FollowRepository
 import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaConEstadoRow
 import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaDao
 import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaEntity
@@ -461,6 +463,43 @@ class FakeObservadorConectividad(
         if (!previo && conectado) {
             _reconexion.tryEmit(Unit)
         }
+    }
+}
+
+class FakeFollowRepository : FollowRepository {
+    private val _seguidos = MutableStateFlow<Set<String>>(emptySet())
+    var deberiaFallar: Boolean = false
+    var simularUnauthorized: Boolean = false
+    var retardoMs: Long = 0L
+    var mensajeError: String = "Error simulado al actualizar seguimiento"
+    var llamadasSeguir: Int = 0
+    var llamadasDejarDeSeguir: Int = 0
+
+    override fun observarEstadoSeguimiento(cocineroId: String): Flow<EstadoSeguimiento> =
+        _seguidos.map { conjunto ->
+            EstadoSeguimiento(
+                cocineroId = cocineroId,
+                siguiendo = cocineroId in conjunto,
+                esSimulado = true,
+            )
+        }
+
+    override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasSeguir++
+        if (retardoMs > 0) delay(retardoMs)
+        if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
+        if (deberiaFallar) return Result.failure(AppException(mensajeError))
+        _seguidos.update { it + cocineroId }
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = true, esSimulado = true))
+    }
+
+    override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasDejarDeSeguir++
+        if (retardoMs > 0) delay(retardoMs)
+        if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
+        if (deberiaFallar) return Result.failure(AppException(mensajeError))
+        _seguidos.update { it - cocineroId }
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = false, esSimulado = true))
     }
 }
 

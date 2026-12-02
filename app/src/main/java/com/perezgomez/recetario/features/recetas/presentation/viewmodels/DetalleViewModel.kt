@@ -7,6 +7,10 @@ import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
+import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
+import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.tts.RecetaTtsService
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
@@ -15,6 +19,7 @@ import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarDetalle
 import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarDetalleRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleContenido
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleUiState
+import com.perezgomez.recetario.features.recetas.presentation.screens.FollowUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -31,6 +36,9 @@ class DetalleViewModel @Inject constructor(
     private val alternarLikeUseCase: AlternarLikeRecetaUseCase,
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
     private val eliminarRecetaPropiaUseCase: EliminarRecetaPropiaUseCase,
+    private val observarEstadoSeguimientoUseCase: ObservarEstadoSeguimientoUseCase,
+    private val seguirCocineroUseCase: SeguirCocineroUseCase,
+    private val dejarDeSeguirCocineroUseCase: DejarDeSeguirCocineroUseCase,
     private val authRepository: AuthRepository,
     private val recetaTtsService: RecetaTtsService,
     private val observadorConectividad: ObservadorConectividad,
@@ -49,8 +57,11 @@ class DetalleViewModel @Inject constructor(
     val uiState: StateFlow<DetalleUiState> = _uiState.asStateFlow()
 
     private var observacionJob: Job? = null
+    private var followObservacionJob: Job? = null
     private var syncJob: Job? = null
     private var sesionObservada: String? = null
+    private var cocineroObservado: String? = null
+    private var sesionFollowObservada: String? = null
     private var haSolicitadoCarga: Boolean = false
 
     init {
@@ -94,14 +105,16 @@ class DetalleViewModel @Inject constructor(
             refrescarDetalleUseCase(recetaId)
                 .onSuccess { receta ->
                     val sesionActiva = authRepository.haySesion()
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { estado ->
+                        estado.copy(
                             contenido = DetalleContenido.Listo(receta),
                             estaAutenticado = sesionActiva,
                             esPropietarioVerificado = sesionActiva && receta.esPropia,
+                            followState = construirFollowStateBase(estado.followState, receta, sesionActiva),
                             actualizando = false,
                         )
                     }
+                    asegurarObservacionSeguimiento(receta, sesionActiva)
                 }
                 .onFailure { e ->
                     val texto = e.message ?: "No se pudo cargar la receta."
@@ -208,6 +221,66 @@ class DetalleViewModel @Inject constructor(
         }
     }
 
+    /** Alterna entre «Seguir» y «Siguiendo» para el autor de la receta siguiendo UDF. */
+    fun onToggleSeguir() {
+        val actual = _uiState.value
+        if (actual.followState.cargando) return
+        val receta = (actual.contenido as? DetalleContenido.Listo)?.receta ?: return
+
+        val cocineroId = receta.autorId?.trim().orEmpty()
+        val nombreAutor = receta.autorNombre?.takeIf { it.isNotBlank() } ?: "este cocinero"
+        val estabaSiguiendo = actual.followState.siguiendo
+
+        _uiState.update {
+            it.copy(followState = it.followState.copy(cargando = true, error = null))
+        }
+
+        viewModelScope.launch {
+            val resultado = if (estabaSiguiendo) {
+                dejarDeSeguirCocineroUseCase(cocineroId = cocineroId, esRecetaPropia = receta.esPropia)
+            } else {
+                seguirCocineroUseCase(cocineroId = cocineroId, esRecetaPropia = receta.esPropia)
+            }
+
+            resultado
+                .onSuccess { estadoFollow ->
+                    val sufijo = if (estadoFollow.esSimulado) " (simulación local)" else ""
+                    val textoFeedback = if (estadoFollow.siguiendo) {
+                        "Siguiendo a $nombreAutor$sufijo"
+                    } else {
+                        "Dejaste de seguir a $nombreAutor$sufijo"
+                    }
+                    _uiState.update { estado ->
+                        estado.copy(
+                            followState = estado.followState.copy(
+                                siguiendo = estadoFollow.siguiendo,
+                                esSimulado = estadoFollow.esSimulado,
+                                cargando = false,
+                                error = null,
+                            ),
+                            mensaje = textoFeedback,
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    if (e is UnauthorizedException) {
+                        _uiState.update {
+                            it.copy(followState = it.followState.copy(cargando = false, error = null))
+                        }
+                        manejarSesionExpirada(e.message)
+                    } else {
+                        val textoError = e.message ?: "No se pudo actualizar el seguimiento."
+                        _uiState.update {
+                            it.copy(
+                                followState = it.followState.copy(cargando = false, error = textoError),
+                                mensaje = textoError,
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
     /** Inicia la lectura en voz alta de la receta (funciona también con recetas almacenadas localmente en Room). */
     fun onReproducirTts() {
         val receta = (_uiState.value.contenido as? DetalleContenido.Listo)?.receta ?: return
@@ -283,6 +356,64 @@ class DetalleViewModel @Inject constructor(
                         contenido = DetalleContenido.Listo(combinada),
                         estaAutenticado = sesionActiva,
                         esPropietarioVerificado = sesionActiva && combinada.esPropia,
+                        followState = construirFollowStateBase(estado.followState, combinada, sesionActiva),
+                    )
+                }
+                asegurarObservacionSeguimiento(recetaLocal, sesionActiva)
+            }
+        }
+    }
+
+    private fun construirFollowStateBase(
+        previo: FollowUiState,
+        receta: Receta,
+        sesionActiva: Boolean,
+    ): FollowUiState {
+        val autorId = receta.autorId?.takeIf { it.isNotBlank() }
+        val nombreAutor = receta.autorNombre?.takeIf { it.isNotBlank() }
+        val esMismoUsuario = receta.esPropia || (autorId != null && authRepository.usuarioActual()?.id == autorId)
+        val puedeSeguir = sesionActiva && autorId != null && !esMismoUsuario
+        val cambioAutor = previo.cocineroId != autorId
+        return previo.copy(
+            cocineroId = autorId,
+            nombreAutor = nombreAutor,
+            puedeSeguir = puedeSeguir,
+            siguiendo = if (!puedeSeguir || cambioAutor) false else previo.siguiendo,
+            esSimulado = if (!puedeSeguir || cambioAutor) false else previo.esSimulado,
+            error = if (cambioAutor) null else previo.error,
+        )
+    }
+
+    private fun asegurarObservacionSeguimiento(receta: Receta, sesionActiva: Boolean) {
+        val autorId = receta.autorId?.takeIf { it.isNotBlank() }
+        val esMismoUsuario = receta.esPropia || (autorId != null && authRepository.usuarioActual()?.id == autorId)
+        val claveSesion = claveSesionActual()
+
+        if (!sesionActiva || autorId == null || esMismoUsuario) {
+            followObservacionJob?.cancel()
+            cocineroObservado = null
+            sesionFollowObservada = null
+            return
+        }
+
+        if (followObservacionJob?.isActive == true && cocineroObservado == autorId && sesionFollowObservada == claveSesion) {
+            return
+        }
+
+        cocineroObservado = autorId
+        sesionFollowObservada = claveSesion
+        followObservacionJob?.cancel()
+        followObservacionJob = viewModelScope.launch {
+            observarEstadoSeguimientoUseCase(autorId).collect { estadoFollow ->
+                _uiState.update { estado ->
+                    if (estado.followState.cocineroId != autorId || !estado.followState.puedeSeguir) {
+                        return@update estado
+                    }
+                    estado.copy(
+                        followState = estado.followState.copy(
+                            siguiendo = estadoFollow.siguiendo,
+                            esSimulado = estadoFollow.esSimulado,
+                        ),
                     )
                 }
             }
@@ -299,7 +430,10 @@ class DetalleViewModel @Inject constructor(
     private fun manejarSesionExpirada(mensaje: String?) {
         syncJob?.cancel()
         observacionJob?.cancel()
+        followObservacionJob?.cancel()
         sesionObservada = null
+        cocineroObservado = null
+        sesionFollowObservada = null
         authRepository.cerrarSesion()
         _uiState.update { estado ->
             val listaLimpiada = (estado.contenido as? DetalleContenido.Listo)?.let {
@@ -309,6 +443,12 @@ class DetalleViewModel @Inject constructor(
                 contenido = listaLimpiada,
                 estaAutenticado = false,
                 esPropietarioVerificado = false,
+                followState = estado.followState.copy(
+                    siguiendo = false,
+                    cargando = false,
+                    puedeSeguir = false,
+                    error = null,
+                ),
                 actualizando = false,
                 mensaje = mensaje ?: "Tu sesión expiró. Inicia sesión de nuevo.",
                 sesionExpirada = true,
