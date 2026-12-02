@@ -7,9 +7,13 @@ import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.tts.EtapaLectura
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.EliminarRecetaPropiaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarDetalleRecetaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarDetalleRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleContenido
 import com.perezgomez.recetario.util.FakeAuthRepository
+import com.perezgomez.recetario.util.FakeObservadorConectividad
 import com.perezgomez.recetario.util.FakeRecetaRepository
 import com.perezgomez.recetario.util.FakeRecetaTtsService
 import com.perezgomez.recetario.util.MainDispatcherRule
@@ -31,6 +35,7 @@ class DetalleViewModelTest {
     private lateinit var recetaRepository: FakeRecetaRepository
     private lateinit var authRepository: FakeAuthRepository
     private lateinit var fakeTtsService: FakeRecetaTtsService
+    private lateinit var conectividad: FakeObservadorConectividad
 
     private val recetaGlobal = Receta(
         id = "receta-global-100",
@@ -60,6 +65,7 @@ class DetalleViewModelTest {
         recetaRepository = FakeRecetaRepository()
         authRepository = FakeAuthRepository(Usuario("user-1", "Chef Ivan", "ivan@test.com"))
         fakeTtsService = FakeRecetaTtsService()
+        conectividad = FakeObservadorConectividad(conectadoInicial = true)
         recetaRepository.recetas.add(recetaGlobal)
         recetaRepository.recetas.add(recetaPropia)
     }
@@ -67,12 +73,16 @@ class DetalleViewModelTest {
     private fun crearViewModel(
         recetaId: String,
         auth: FakeAuthRepository = authRepository,
+        red: FakeObservadorConectividad = conectividad,
     ) = DetalleViewModel(
-        recetaRepository = recetaRepository,
+        observarDetalleUseCase = ObservarDetalleRecetaUseCase(recetaRepository),
+        refrescarDetalleUseCase = RefrescarDetalleRecetaUseCase(recetaRepository),
+        alternarLikeUseCase = AlternarLikeRecetaUseCase(recetaRepository),
+        alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
+        eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, auth),
         authRepository = auth,
         recetaTtsService = fakeTtsService,
-        eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, auth),
-        alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
+        observadorConectividad = red,
         savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to recetaId)),
     )
 
@@ -294,9 +304,61 @@ class DetalleViewModelTest {
         assertTrue(receta.leDiLike)
         assertTrue(receta.esFavorito)
 
-        // Cambio desde otra pantalla sincroniza el detalle vía eventosSociales
+        // Cambio desde otra pantalla sincroniza el detalle vía flujo reactivo de Room
         recetaRepository.quitarFavorito("receta-global-100")
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
         assertFalse((vm.uiState.value.contenido as DetalleContenido.Listo).receta.esFavorito)
+    }
+
+    // ================= PRUEBAS OFFLINE + TTS LOCAL (UNIDAD 4) =================
+
+    @Test
+    fun sinConexion_detalleDesdeCacheLocal_permiteLecturaTtsCompletaYRefrescaAlReconectar() = runTest {
+        recetaRepository.sembrarCache(recetaGlobal)
+        recetaRepository.deberiaFallar = true
+        conectividad.establecerConectividad(false)
+
+        val vm = crearViewModel("receta-global-100")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // Muestra detalle completo desde Room aun sin conexión
+        assertTrue(vm.uiState.value.sinConexion)
+        val listo = vm.uiState.value.contenido as DetalleContenido.Listo
+        assertEquals("Mole Poblano Global", listo.receta.titulo)
+        assertEquals(listOf(Ingrediente("Pollo", "1", "kg")), listo.receta.ingredientes)
+        assertEquals(2, listo.receta.pasos.size)
+
+        // TTS funciona completamente offline sobre la receta almacenada localmente
+        vm.onReproducirTts()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("receta-global-100", fakeTtsService.recetaReproducida?.id)
+        assertEquals(EtapaLectura.INTRODUCCION, vm.uiState.value.ttsState.etapa)
+
+        vm.onContinuarTts()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(EtapaLectura.PASO, vm.uiState.value.ttsState.etapa)
+        assertEquals(1, vm.uiState.value.ttsState.pasoActual)
+
+        // Al recuperar conexión actualiza automáticamente desde la API
+        recetaRepository.deberiaFallar = false
+        val llamadasAntes = recetaRepository.llamadasObtener
+        conectividad.establecerConectividad(true)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sinConexion)
+        assertEquals(llamadasAntes + 1, recetaRepository.llamadasObtener)
+    }
+
+    @Test
+    fun sinConexion_ySinCacheLocal_muestraEstadoErrorConReintento() = runTest {
+        recetaRepository.deberiaFallar = true
+        conectividad.establecerConectividad(false)
+
+        val vm = crearViewModel("receta-no-cacheada")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.contenido is DetalleContenido.Error)
     }
 }

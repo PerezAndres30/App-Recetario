@@ -5,16 +5,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import com.perezgomez.recetario.core.navigation.Rutas
+import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
-import com.perezgomez.recetario.features.recetas.domain.entities.EventoSocialReceta
-import com.perezgomez.recetario.features.recetas.domain.repositories.RecetaRepository
 import com.perezgomez.recetario.features.recetas.domain.tts.RecetaTtsService
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.EliminarRecetaPropiaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarDetalleRecetaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarDetalleRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleContenido
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,11 +26,14 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class DetalleViewModel @Inject constructor(
-    private val recetaRepository: RecetaRepository,
+    private val observarDetalleUseCase: ObservarDetalleRecetaUseCase,
+    private val refrescarDetalleUseCase: RefrescarDetalleRecetaUseCase,
+    private val alternarLikeUseCase: AlternarLikeRecetaUseCase,
+    private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
+    private val eliminarRecetaPropiaUseCase: EliminarRecetaPropiaUseCase,
     private val authRepository: AuthRepository,
     private val recetaTtsService: RecetaTtsService,
-    private val eliminarRecetaPropiaUseCase: EliminarRecetaPropiaUseCase,
-    private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
+    private val observadorConectividad: ObservadorConectividad,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -36,10 +42,16 @@ class DetalleViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         DetalleUiState(
             estaAutenticado = authRepository.haySesion(),
+            sinConexion = !observadorConectividad.estaConectado.value,
             ttsState = recetaTtsService.estado.value,
         ),
     )
     val uiState: StateFlow<DetalleUiState> = _uiState.asStateFlow()
+
+    private var observacionJob: Job? = null
+    private var syncJob: Job? = null
+    private var sesionObservada: String? = null
+    private var haSolicitadoCarga: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -48,25 +60,38 @@ class DetalleViewModel @Inject constructor(
             }
         }
         viewModelScope.launch {
-            recetaRepository.eventosSociales.collect { evento ->
-                aplicarEventoSocial(evento)
+            observadorConectividad.estaConectado.collect { conectado ->
+                _uiState.update { it.copy(sinConexion = !conectado) }
             }
         }
+        viewModelScope.launch {
+            observadorConectividad.reconexion.collect {
+                if (haSolicitadoCarga && !_uiState.value.actualizando) {
+                    cargar()
+                }
+            }
+        }
+        asegurarObservacionCache(claveSesionActual())
     }
 
     fun cargar() {
+        haSolicitadoCarga = true
         val autenticado = authRepository.haySesion()
+        asegurarObservacionCache(claveSesionActual())
+
         val yaHayDatos = _uiState.value.contenido is DetalleContenido.Listo
         _uiState.update {
             it.copy(
                 contenido = if (yaHayDatos) it.contenido else DetalleContenido.Cargando,
                 estaAutenticado = autenticado,
+                actualizando = true,
                 sesionExpirada = false,
             )
         }
 
-        viewModelScope.launch {
-            recetaRepository.obtener(recetaId)
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            refrescarDetalleUseCase(recetaId)
                 .onSuccess { receta ->
                     val sesionActiva = authRepository.haySesion()
                     _uiState.update {
@@ -74,13 +99,18 @@ class DetalleViewModel @Inject constructor(
                             contenido = DetalleContenido.Listo(receta),
                             estaAutenticado = sesionActiva,
                             esPropietarioVerificado = sesionActiva && receta.esPropia,
+                            actualizando = false,
                         )
                     }
                 }
                 .onFailure { e ->
                     val texto = e.message ?: "No se pudo cargar la receta."
-                    _uiState.update {
-                        if (yaHayDatos) it.copy(mensaje = texto) else it.copy(contenido = DetalleContenido.Error(texto))
+                    _uiState.update { estado ->
+                        if (estado.contenido is DetalleContenido.Listo) {
+                            estado.copy(mensaje = texto, actualizando = false)
+                        } else {
+                            estado.copy(contenido = DetalleContenido.Error(texto), actualizando = false)
+                        }
                     }
                 }
         }
@@ -102,8 +132,7 @@ class DetalleViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val res = if (nuevoLike) recetaRepository.darLike(recetaId) else recetaRepository.quitarLike(recetaId)
-            res
+            alternarLikeUseCase(recetaId = recetaId, darLike = nuevoLike)
                 .onSuccess { confirmado ->
                     _uiState.update { estado ->
                         val recetaActual = (estado.contenido as? DetalleContenido.Listo)?.receta ?: previa
@@ -179,7 +208,7 @@ class DetalleViewModel @Inject constructor(
         }
     }
 
-    /** Inicia la lectura en voz alta de la receta (título, descripción e ingredientes). */
+    /** Inicia la lectura en voz alta de la receta (funciona también con recetas almacenadas localmente en Room). */
     fun onReproducirTts() {
         val receta = (_uiState.value.contenido as? DetalleContenido.Listo)?.receta ?: return
         recetaTtsService.reproducir(receta)
@@ -232,28 +261,45 @@ class DetalleViewModel @Inject constructor(
 
     fun onMensajeMostrado() = _uiState.update { it.copy(mensaje = null) }
 
-    private fun aplicarEventoSocial(evento: EventoSocialReceta) {
-        val actual = (_uiState.value.contenido as? DetalleContenido.Listo)?.receta ?: return
-        when (evento) {
-            is EventoSocialReceta.LikeActualizado -> if (evento.recetaId == actual.id) {
-                _uiState.update {
-                    it.copy(
-                        contenido = DetalleContenido.Listo(
-                            actual.copy(likesCount = evento.likesCount, leDiLike = evento.leDiLike),
-                        ),
+    private fun asegurarObservacionCache(claveSesion: String) {
+        if (observacionJob?.isActive == true && sesionObservada == claveSesion) return
+        sesionObservada = claveSesion
+        observacionJob?.cancel()
+        observacionJob = viewModelScope.launch {
+            observarDetalleUseCase(recetaId).collect { recetaLocal ->
+                if (recetaLocal == null) return@collect
+                val sesionActiva = authRepository.haySesion()
+                _uiState.update { estado ->
+                    if (estado.eliminada || estado.sesionExpirada) return@update estado
+                    val previa = (estado.contenido as? DetalleContenido.Listo)?.receta
+                    var combinada = recetaLocal
+                    if (estado.procesandoLike && previa != null) {
+                        combinada = combinada.copy(likesCount = previa.likesCount, leDiLike = previa.leDiLike)
+                    }
+                    if (estado.procesandoFavorito && previa != null) {
+                        combinada = combinada.copy(esFavorito = previa.esFavorito)
+                    }
+                    estado.copy(
+                        contenido = DetalleContenido.Listo(combinada),
+                        estaAutenticado = sesionActiva,
+                        esPropietarioVerificado = sesionActiva && combinada.esPropia,
                     )
                 }
             }
-            is EventoSocialReceta.FavoritoActualizado -> if (evento.recetaId == actual.id) {
-                _uiState.update {
-                    it.copy(contenido = DetalleContenido.Listo(actual.copy(esFavorito = evento.esFavorito)))
-                }
-            }
-            is EventoSocialReceta.RecetaEliminada -> Unit
         }
     }
 
+    private fun claveSesionActual(): String =
+        if (authRepository.haySesion()) {
+            "USER#${authRepository.usuarioActual()?.id.orEmpty()}"
+        } else {
+            "ANON"
+        }
+
     private fun manejarSesionExpirada(mensaje: String?) {
+        syncJob?.cancel()
+        observacionJob?.cancel()
+        sesionObservada = null
         authRepository.cerrarSesion()
         _uiState.update { estado ->
             val listaLimpiada = (estado.contenido as? DetalleContenido.Listo)?.let {
@@ -263,6 +309,7 @@ class DetalleViewModel @Inject constructor(
                 contenido = listaLimpiada,
                 estaAutenticado = false,
                 esPropietarioVerificado = false,
+                actualizando = false,
                 mensaje = mensaje ?: "Tu sesión expiró. Inicia sesión de nuevo.",
                 sesionExpirada = true,
             )

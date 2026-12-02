@@ -1,5 +1,6 @@
 package com.perezgomez.recetario.features.recetas.presentation.screens
 
+import androidx.compose.runtime.Immutable
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 
 enum class ModoHome {
@@ -7,6 +8,7 @@ enum class ModoHome {
     MIS_RECETAS // Espacio personal: exclusivo para usuarios autenticados
 }
 
+@Immutable
 sealed interface ListaUi {
     data object Cargando : ListaUi
     data object Vacia : ListaUi
@@ -14,6 +16,7 @@ sealed interface ListaUi {
     data class Error(val mensaje: String) : ListaUi
 }
 
+@Immutable
 data class HomeUiState(
     val modo: ModoHome = ModoHome.EXPLORAR,
     val lista: ListaUi = ListaUi.Cargando,
@@ -27,4 +30,5 @@ data class HomeUiState(
     val sesionCerrada: Boolean = false,
     val sesionExpirada: Boolean = false,
     val actualizando: Boolean = false,
+    val sinConexion: Boolean = false,
 )

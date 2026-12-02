@@ -3,9 +3,12 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.GetFavoritosUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarFavoritosUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.FavoritosListaUi
 import com.perezgomez.recetario.util.FakeAuthRepository
+import com.perezgomez.recetario.util.FakeObservadorConectividad
 import com.perezgomez.recetario.util.FakeRecetaRepository
 import com.perezgomez.recetario.util.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -25,6 +28,7 @@ class FavoritosViewModelTest {
 
     private lateinit var recetaRepository: FakeRecetaRepository
     private lateinit var authRepository: FakeAuthRepository
+    private lateinit var conectividad: FakeObservadorConectividad
 
     private val propiaFavorita = Receta(
         id = "propia-1",
@@ -56,14 +60,20 @@ class FavoritosViewModelTest {
     fun setUp() {
         recetaRepository = FakeRecetaRepository()
         authRepository = FakeAuthRepository(Usuario("user-1", "Ana Sofía", "ana@test.com"))
+        conectividad = FakeObservadorConectividad(conectadoInicial = true)
         recetaRepository.recetas.addAll(listOf(propiaFavorita, ajenaFavorita))
     }
 
-    private fun crearViewModel(auth: FakeAuthRepository = authRepository) = FavoritosViewModel(
-        recetaRepository = recetaRepository,
-        authRepository = auth,
+    private fun crearViewModel(
+        auth: FakeAuthRepository = authRepository,
+        red: FakeObservadorConectividad = conectividad,
+    ) = FavoritosViewModel(
+        observarFavoritosUseCase = ObservarFavoritosUseCase(recetaRepository, auth),
         getFavoritosUseCase = GetFavoritosUseCase(recetaRepository, auth),
+        alternarLikeUseCase = AlternarLikeRecetaUseCase(recetaRepository),
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
+        authRepository = auth,
+        observadorConectividad = red,
     )
 
     @Test
@@ -121,5 +131,29 @@ class FavoritosViewModelTest {
         assertTrue(vm.uiState.value.sesionExpirada)
         assertTrue(vm.uiState.value.lista is FavoritosListaUi.Vacia)
         assertFalse(authRepository.haySesion())
+    }
+
+    @Test
+    fun offline_conFavoritosEnCache_muestraColeccionLocalYRefrescaAlReconectar() = runTest {
+        recetaRepository.sembrarCache(propiaFavorita, ajenaFavorita)
+        recetaRepository.deberiaFallar = true
+        conectividad.establecerConectividad(false)
+
+        val vm = crearViewModel()
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.sinConexion)
+        val offline = vm.uiState.value.lista as FavoritosListaUi.Contenido
+        assertEquals(2, offline.recetas.size)
+
+        // Al recuperar red se actualiza automáticamente
+        recetaRepository.deberiaFallar = false
+        val llamadasAntes = recetaRepository.llamadasListarFavoritos
+        conectividad.establecerConectividad(true)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sinConexion)
+        assertEquals(llamadasAntes + 1, recetaRepository.llamadasListarFavoritos)
     }
 }

@@ -3,18 +3,22 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
+import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
-import com.perezgomez.recetario.features.recetas.domain.entities.EventoSocialReceta
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
-import com.perezgomez.recetario.features.recetas.domain.repositories.RecetaRepository
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.EliminarRecetaPropiaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.GetMisRecetasUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarCatalogoRecetasUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarMisRecetasUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarCatalogoRecetasUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.HomeUiState
 import com.perezgomez.recetario.features.recetas.presentation.screens.ListaUi
 import com.perezgomez.recetario.features.recetas.presentation.screens.ModoHome
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,11 +27,15 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
-    private val recetaRepository: RecetaRepository,
-    private val authRepository: AuthRepository,
+    private val observarCatalogoUseCase: ObservarCatalogoRecetasUseCase,
+    private val refrescarCatalogoUseCase: RefrescarCatalogoRecetasUseCase,
+    private val observarMisRecetasUseCase: ObservarMisRecetasUseCase,
     private val getMisRecetasUseCase: GetMisRecetasUseCase,
     private val eliminarRecetaPropiaUseCase: EliminarRecetaPropiaUseCase,
+    private val alternarLikeUseCase: AlternarLikeRecetaUseCase,
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
+    private val authRepository: AuthRepository,
+    private val observadorConectividad: ObservadorConectividad,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -35,20 +43,41 @@ class HomeViewModel @Inject constructor(
             estaAutenticado = authRepository.haySesion(),
             nombreUsuario = authRepository.usuarioActual()?.nombre.orEmpty(),
             modo = if (authRepository.haySesion()) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
+            sinConexion = !observadorConectividad.estaConectado.value,
         ),
     )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
+    private var observacionJob: Job? = null
+    private var syncJob: Job? = null
+    private var modoObservado: ModoHome? = null
+    private var sesionObservada: String? = null
+    private var sincronizacionCompletada: Boolean = false
+    private var haSolicitadoCarga: Boolean = false
+
     init {
         viewModelScope.launch {
-            recetaRepository.eventosSociales.collect { evento ->
-                aplicarEventoSocial(evento)
+            observadorConectividad.estaConectado.collect { conectado ->
+                _uiState.update { it.copy(sinConexion = !conectado) }
             }
         }
+        viewModelScope.launch {
+            observadorConectividad.reconexion.collect {
+                if (haSolicitadoCarga && !_uiState.value.actualizando) {
+                    cargar()
+                }
+            }
+        }
+        asegurarObservacionCache(_uiState.value.modo, claveSesionActual())
     }
 
     fun configurarModo(modo: ModoHome) {
         val autenticado = authRepository.haySesion()
+        val claveSesion = claveSesionActual()
+        val cambioModoOSesion = modoObservado != modo || sesionObservada != claveSesion
+        if (cambioModoOSesion) {
+            sincronizacionCompletada = false
+        }
         _uiState.update {
             it.copy(
                 modo = modo,
@@ -56,11 +85,17 @@ class HomeViewModel @Inject constructor(
                 nombreUsuario = if (autenticado) authRepository.usuarioActual()?.nombre.orEmpty() else "",
             )
         }
+        asegurarObservacionCache(modo, claveSesion)
     }
 
-    /** Se llama cada vez que la pantalla vuelve a primer plano, para reflejar cambios hechos en otras pantallas. */
+    /** Se llama al entrar/volver a primer plano, al pulsar Actualizar/Reintentar o al recuperar conexión. */
     fun cargar() {
+        haSolicitadoCarga = true
         val autenticado = authRepository.haySesion()
+        val modoActual = _uiState.value.modo
+        val claveSesion = claveSesionActual()
+        asegurarObservacionCache(modoActual, claveSesion)
+
         val yaHayDatos = _uiState.value.lista is ListaUi.Contenido
         _uiState.update {
             it.copy(
@@ -72,14 +107,15 @@ class HomeViewModel @Inject constructor(
             )
         }
 
-        viewModelScope.launch {
-            // "Mis recetas" consulta ?mias=true vía UseCase; el catálogo es público.
-            val resultado = when (_uiState.value.modo) {
-                ModoHome.EXPLORAR -> recetaRepository.listar(soloMias = false)
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
+            val resultado = when (modoActual) {
+                ModoHome.EXPLORAR -> refrescarCatalogoUseCase()
                 ModoHome.MIS_RECETAS -> getMisRecetasUseCase()
             }
             resultado
                 .onSuccess { recetas ->
+                    sincronizacionCompletada = true
                     _uiState.update { estado ->
                         estado.copy(
                             lista = if (recetas.isEmpty()) ListaUi.Vacia else ListaUi.Contenido(recetas),
@@ -93,11 +129,11 @@ class HomeViewModel @Inject constructor(
                         return@onFailure
                     }
                     val texto = e.message ?: "No se pudieron cargar las recetas."
-                    _uiState.update {
-                        if (yaHayDatos) {
-                            it.copy(mensaje = texto, actualizando = false)
+                    _uiState.update { estado ->
+                        if (estado.lista is ListaUi.Contenido) {
+                            estado.copy(mensaje = texto, actualizando = false)
                         } else {
-                            it.copy(lista = ListaUi.Error(texto), actualizando = false)
+                            estado.copy(lista = ListaUi.Error(texto), actualizando = false)
                         }
                     }
                 }
@@ -124,8 +160,7 @@ class HomeViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val res = if (nuevoLike) recetaRepository.darLike(recetaId) else recetaRepository.quitarLike(recetaId)
-            res
+            alternarLikeUseCase(recetaId = recetaId, darLike = nuevoLike)
                 .onSuccess { confirmado ->
                     _uiState.update { estado ->
                         estado.copy(
@@ -201,7 +236,6 @@ class HomeViewModel @Inject constructor(
     }
 
     fun onEliminarClick(receta: Receta) {
-        // Solo el creador puede eliminar (la API lo marca con esPropia y además lo exige con 403)
         if (!authRepository.haySesion() || !receta.esPropia) return
         _uiState.update { it.copy(recetaAEliminar = receta) }
     }
@@ -248,6 +282,11 @@ class HomeViewModel @Inject constructor(
     fun onMensajeMostrado() = _uiState.update { it.copy(mensaje = null) }
 
     fun onCerrarSesion() {
+        syncJob?.cancel()
+        observacionJob?.cancel()
+        modoObservado = null
+        sesionObservada = null
+        sincronizacionCompletada = false
         authRepository.cerrarSesion()
         _uiState.update { estado ->
             val listaPublicaLimpia = when {
@@ -267,39 +306,65 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun aplicarEventoSocial(evento: EventoSocialReceta) {
-        when (evento) {
-            is EventoSocialReceta.LikeActualizado -> {
+    private fun asegurarObservacionCache(modo: ModoHome, claveSesion: String) {
+        if (observacionJob?.isActive == true && modoObservado == modo && sesionObservada == claveSesion) {
+            return
+        }
+        modoObservado = modo
+        sesionObservada = claveSesion
+        observacionJob?.cancel()
+
+        val flujo = when (modo) {
+            ModoHome.EXPLORAR -> observarCatalogoUseCase()
+            ModoHome.MIS_RECETAS -> observarMisRecetasUseCase()
+        }
+
+        observacionJob = viewModelScope.launch {
+            flujo.collect { recetasLocales ->
                 _uiState.update { estado ->
-                    estado.copy(
-                        lista = actualizarRecetaPorId(estado.lista, evento.recetaId) {
-                            it.copy(likesCount = evento.likesCount, leDiLike = evento.leDiLike)
-                        },
-                    )
-                }
-            }
-            is EventoSocialReceta.FavoritoActualizado -> {
-                _uiState.update { estado ->
-                    estado.copy(
-                        lista = actualizarRecetaPorId(estado.lista, evento.recetaId) {
-                            it.copy(esFavorito = evento.esFavorito)
-                        },
-                    )
-                }
-            }
-            is EventoSocialReceta.RecetaEliminada -> {
-                _uiState.update { estado ->
-                    val actual = (estado.lista as? ListaUi.Contenido)?.recetas ?: return@update estado
-                    val restantes = actual.filterNot { it.id == evento.recetaId }
-                    estado.copy(
-                        lista = if (restantes.isEmpty()) ListaUi.Vacia else ListaUi.Contenido(restantes),
-                    )
+                    if (estado.sesionCerrada || estado.sesionExpirada) return@update estado
+                    if (recetasLocales.isNotEmpty()) {
+                        val combinadas = combinarConCambiosEnVuelo(estado, recetasLocales)
+                        estado.copy(lista = ListaUi.Contenido(combinadas))
+                    } else if (sincronizacionCompletada && !estado.actualizando) {
+                        estado.copy(lista = ListaUi.Vacia)
+                    } else {
+                        estado
+                    }
                 }
             }
         }
     }
 
+    /** Preserva actualizaciones optimistas en curso para evitar parpadeos mientras responde la API. */
+    private fun combinarConCambiosEnVuelo(estado: HomeUiState, locales: List<Receta>): List<Receta> {
+        if (estado.likesEnProceso.isEmpty() && estado.favoritosEnProceso.isEmpty()) return locales
+        val previas = (estado.lista as? ListaUi.Contenido)?.recetas?.associateBy { it.id }.orEmpty()
+        return locales.map { local ->
+            val previa = previas[local.id] ?: return@map local
+            var resultado = local
+            if (local.id in estado.likesEnProceso) {
+                resultado = resultado.copy(likesCount = previa.likesCount, leDiLike = previa.leDiLike)
+            }
+            if (local.id in estado.favoritosEnProceso) {
+                resultado = resultado.copy(esFavorito = previa.esFavorito)
+            }
+            resultado
+        }
+    }
+
+    private fun claveSesionActual(): String =
+        if (authRepository.haySesion()) {
+            "USER#${authRepository.usuarioActual()?.id.orEmpty()}"
+        } else {
+            "ANON"
+        }
+
     private fun manejarSesionExpirada(mensaje: String?) {
+        syncJob?.cancel()
+        observacionJob?.cancel()
+        modoObservado = null
+        sesionObservada = null
         authRepository.cerrarSesion()
         _uiState.update { estado ->
             val listaSinPrivados = when {

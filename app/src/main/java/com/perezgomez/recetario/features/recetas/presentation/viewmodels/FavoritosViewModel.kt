@@ -3,16 +3,18 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
+import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
-import com.perezgomez.recetario.features.recetas.domain.entities.EventoSocialReceta
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
-import com.perezgomez.recetario.features.recetas.domain.repositories.RecetaRepository
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.GetFavoritosUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarFavoritosUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.FavoritosListaUi
 import com.perezgomez.recetario.features.recetas.presentation.screens.FavoritosUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,29 +23,52 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class FavoritosViewModel @Inject constructor(
-    private val recetaRepository: RecetaRepository,
-    private val authRepository: AuthRepository,
+    private val observarFavoritosUseCase: ObservarFavoritosUseCase,
     private val getFavoritosUseCase: GetFavoritosUseCase,
+    private val alternarLikeUseCase: AlternarLikeRecetaUseCase,
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
+    private val authRepository: AuthRepository,
+    private val observadorConectividad: ObservadorConectividad,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         FavoritosUiState(
             nombreUsuario = authRepository.usuarioActual()?.nombre.orEmpty(),
+            sinConexion = !observadorConectividad.estaConectado.value,
         ),
     )
     val uiState: StateFlow<FavoritosUiState> = _uiState.asStateFlow()
 
+    private var observacionJob: Job? = null
+    private var syncJob: Job? = null
+    private var sesionObservada: String? = null
+    private var sincronizacionCompletada: Boolean = false
+    private var haSolicitadoCarga: Boolean = false
+
     init {
         viewModelScope.launch {
-            recetaRepository.eventosSociales.collect { evento ->
-                aplicarEventoSocial(evento)
+            observadorConectividad.estaConectado.collect { conectado ->
+                _uiState.update { it.copy(sinConexion = !conectado) }
             }
+        }
+        viewModelScope.launch {
+            observadorConectividad.reconexion.collect {
+                if (haSolicitadoCarga && authRepository.haySesion() && !_uiState.value.actualizando) {
+                    cargar()
+                }
+            }
+        }
+        if (authRepository.haySesion()) {
+            asegurarObservacionCache(claveSesionActual())
         }
     }
 
     fun cargar() {
+        haSolicitadoCarga = true
         if (!authRepository.haySesion()) {
+            observacionJob?.cancel()
+            syncJob?.cancel()
+            sesionObservada = null
             _uiState.update {
                 it.copy(
                     lista = FavoritosListaUi.Vacia,
@@ -55,6 +80,8 @@ class FavoritosViewModel @Inject constructor(
             return
         }
 
+        asegurarObservacionCache(claveSesionActual())
+
         val yaHayDatos = _uiState.value.lista is FavoritosListaUi.Contenido
         _uiState.update {
             it.copy(
@@ -65,9 +92,11 @@ class FavoritosViewModel @Inject constructor(
             )
         }
 
-        viewModelScope.launch {
+        syncJob?.cancel()
+        syncJob = viewModelScope.launch {
             getFavoritosUseCase()
                 .onSuccess { recetas ->
+                    sincronizacionCompletada = true
                     _uiState.update {
                         it.copy(
                             lista = if (recetas.isEmpty()) FavoritosListaUi.Vacia else FavoritosListaUi.Contenido(recetas),
@@ -81,11 +110,11 @@ class FavoritosViewModel @Inject constructor(
                         return@onFailure
                     }
                     val texto = e.message ?: "No se pudieron cargar tus favoritos."
-                    _uiState.update {
-                        if (yaHayDatos) {
-                            it.copy(mensaje = texto, actualizando = false)
+                    _uiState.update { estado ->
+                        if (estado.lista is FavoritosListaUi.Contenido) {
+                            estado.copy(mensaje = texto, actualizando = false)
                         } else {
-                            it.copy(lista = FavoritosListaUi.Error(texto), actualizando = false)
+                            estado.copy(lista = FavoritosListaUi.Error(texto), actualizando = false)
                         }
                     }
                 }
@@ -112,12 +141,7 @@ class FavoritosViewModel @Inject constructor(
         }
 
         viewModelScope.launch {
-            val resultado = if (nuevoLike) {
-                recetaRepository.darLike(recetaId)
-            } else {
-                recetaRepository.quitarLike(recetaId)
-            }
-            resultado
+            alternarLikeUseCase(recetaId = recetaId, darLike = nuevoLike)
                 .onSuccess { confirmado ->
                     _uiState.update { estado ->
                         estado.copy(
@@ -189,6 +213,10 @@ class FavoritosViewModel @Inject constructor(
     fun onMensajeMostrado() = _uiState.update { it.copy(mensaje = null) }
 
     fun onCerrarSesion() {
+        syncJob?.cancel()
+        observacionJob?.cancel()
+        sesionObservada = null
+        sincronizacionCompletada = false
         authRepository.cerrarSesion()
         _uiState.update {
             it.copy(
@@ -201,43 +229,48 @@ class FavoritosViewModel @Inject constructor(
         }
     }
 
-    private fun aplicarEventoSocial(evento: EventoSocialReceta) {
-        when (evento) {
-            is EventoSocialReceta.LikeActualizado -> {
+    private fun asegurarObservacionCache(claveSesion: String) {
+        if (observacionJob?.isActive == true && sesionObservada == claveSesion) return
+        sesionObservada = claveSesion
+        observacionJob?.cancel()
+        observacionJob = viewModelScope.launch {
+            observarFavoritosUseCase().collect { favoritosLocales ->
                 _uiState.update { estado ->
-                    estado.copy(
-                        lista = actualizarRecetaPorId(estado.lista, evento.recetaId) {
-                            it.copy(likesCount = evento.likesCount, leDiLike = evento.leDiLike)
-                        },
-                    )
-                }
-            }
-            is EventoSocialReceta.FavoritoActualizado -> {
-                if (!evento.esFavorito) {
-                    _uiState.update { estado ->
-                        val actual = (estado.lista as? FavoritosListaUi.Contenido)?.recetas ?: return@update estado
-                        val filtradas = actual.filterNot { it.id == evento.recetaId }
-                        estado.copy(
-                            lista = if (filtradas.isEmpty()) FavoritosListaUi.Vacia else FavoritosListaUi.Contenido(filtradas),
-                        )
+                    if (estado.sesionCerrada || estado.sesionExpirada) return@update estado
+                    val visibles = favoritosLocales.filterNot { it.id in estado.favoritosEnProceso }
+                    if (visibles.isNotEmpty()) {
+                        val combinados = combinarLikesEnVuelo(estado, visibles)
+                        estado.copy(lista = FavoritosListaUi.Contenido(combinados))
+                    } else if (sincronizacionCompletada && !estado.actualizando) {
+                        estado.copy(lista = FavoritosListaUi.Vacia)
+                    } else {
+                        estado
                     }
-                } else if (authRepository.haySesion()) {
-                    cargar()
-                }
-            }
-            is EventoSocialReceta.RecetaEliminada -> {
-                _uiState.update { estado ->
-                    val actual = (estado.lista as? FavoritosListaUi.Contenido)?.recetas ?: return@update estado
-                    val filtradas = actual.filterNot { it.id == evento.recetaId }
-                    estado.copy(
-                        lista = if (filtradas.isEmpty()) FavoritosListaUi.Vacia else FavoritosListaUi.Contenido(filtradas),
-                    )
                 }
             }
         }
     }
 
+    private fun combinarLikesEnVuelo(estado: FavoritosUiState, locales: List<Receta>): List<Receta> {
+        if (estado.likesEnProceso.isEmpty()) return locales
+        val previas = (estado.lista as? FavoritosListaUi.Contenido)?.recetas?.associateBy { it.id }.orEmpty()
+        return locales.map { local ->
+            val previa = previas[local.id] ?: return@map local
+            if (local.id in estado.likesEnProceso) {
+                local.copy(likesCount = previa.likesCount, leDiLike = previa.leDiLike)
+            } else {
+                local
+            }
+        }
+    }
+
+    private fun claveSesionActual(): String =
+        "USER#${authRepository.usuarioActual()?.id.orEmpty()}"
+
     private fun manejarSesionExpirada(mensaje: String?) {
+        syncJob?.cancel()
+        observacionJob?.cancel()
+        sesionObservada = null
         authRepository.cerrarSesion()
         _uiState.update {
             it.copy(
