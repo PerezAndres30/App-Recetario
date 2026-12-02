@@ -18,6 +18,7 @@ data class Receta(
     val pasos: List<String>,
     val favorita: Boolean = false,
     val creadaEn: String = "",
+    val actualizadaEn: String = "",
     /** Viene de la API: true solo si la receta es del usuario autenticado. */
     val esPropia: Boolean = false,
     /** URL https de la foto en Cloudinary; null si la receta no tiene foto. */
