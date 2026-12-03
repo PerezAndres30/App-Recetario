@@ -16,7 +16,7 @@ Aplicación Android nativa construida con **Kotlin**, **Jetpack Compose (Materia
   - **Bocina (Text-to-Speech):** `android.speech.tts.TextToSpeech` encapsulado detrás de `TtsEngine` (`AndroidTtsEngine`) y `RecetaTtsService`.
   - **Micrófono y Vibración (Unidad 4 — integrado en `15a3e18`):** `AndroidSpeechRecognizerEngine` (`ReconocedorVozEngine`) para comandos de voz en el detalle y temporizador de cocina con `AndroidVibradorEngine` (`VibradorEngine`).
   - **Almacenamiento local:** Room SQLite + gestión segura de archivos temporales de captura con limpieza automática al cancelar, procesar o iniciar la aplicación.
-- **Trabajo en segundo plano:** WorkManager (notificaciones locales periódicas de recomendaciones y actividad de likes).
+- **Trabajo en segundo plano y Push (FCM):** Firebase Cloud Messaging (`com.google.gms.google-services` 4.4.2, `firebase-bom` 33.7.0, `firebase-messaging`) para notificaciones en tiempo real de nuevas recetas de cocineros seguidos y likes, coordinado con WorkManager para evitar duplicaciones.
 - **Gestión de versiones:** Gradle 8.9, KSP y Version Catalog (`gradle/libs.versions.toml`).
 
 ---
@@ -34,7 +34,7 @@ app/src/main/java/com/perezgomez/recetario/
 │   │   └── tts/           # TtsEngine (domain), AndroidTtsEngine (data), TtsModule
 │   ├── navigation/        # Rutas, AppNavHost
 │   ├── network/           # ApiCaller, AuthInterceptor, ObservadorConectividad, TokenProvider
-│   ├── notificaciones/    # NotificadorSistema, WorkManager, casos de uso de alertas locales
+│   ├── notificaciones/    # FCM (RecetarioFirebaseMessagingService, RemoteDispositivoFcmRepository, NotificacionNavBus, FcmSesionViewModel), canales y WorkManager
 │   └── ui/components/     # Componentes editoriales reutilizables (Material 3)
 ├── features/
 │   ├── auth/              # Bienvenida, Login, Registro, perfil (GET /users/me), sesión JWT y visitante anónimo
@@ -72,6 +72,7 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
 - Autenticación y perfil: `POST /register`, `POST /login`, `GET /users/me` (`Authorization: Bearer <jwt>` y token anónimo de visitante para migración de likes).
 - Recetas y social: `GET /recetas`, `GET /recetas/mias`, `GET /recetas/{id}`, `POST /recetas`, `PUT /recetas/{id}`, `DELETE /recetas/{id}`, `POST /recetas/{id}/imagen-firma`, `POST/DELETE /recetas/{id}/like`, `GET /favoritos`, `POST/DELETE /favoritos/{id}` (con campos oficiales `autorId`, `autorNombre` y `siguiendoAutor`).
 - Seguimiento de cocineros (`FollowApiService` + `RemoteFollowRepository`): `POST /cocineros/{autorId}/seguir`, `DELETE /cocineros/{autorId}/seguir`, `GET /cocineros/{autorId}/seguimiento`, `GET /seguidos` (todos requieren `Authorization: Bearer <jwt>` según `Api_Recetario/main`).
+- Dispositivos FCM (`DispositivoFcmApiService` + `RemoteDispositivoFcmRepository`): `POST /devices` (`{ token, plataforma: "ANDROID" }`) y `DELETE /devices` (`?token=...`), ambos con `Authorization: Bearer <jwt>` (`COCINERO` y `EXPLORADOR`; visitantes anónimos reciben `401`).
 - Contacto: `POST /contact` (`ContactoApiService` + `RemoteContactoRepository`, envía `{ nombre, correo, asunto, mensaje }`).
 - Manejo de errores HTTP en `ApiCaller`:
   - **`401 Unauthorized` (`UnauthorizedException`):** invalida la sesión local expirada y redirige a inicio de sesión en pantallas protegidas y acciones autenticadas.
@@ -117,9 +118,12 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
    - **Android:** conectada a `POST /contact` mediante `ContactoApiService`, `ContactoRequestDto(nombre, correo, asunto, mensaje)`, `ContactoResponseDto(ok, id, mensaje)` y `RemoteContactoRepository`. Accesible para Visitante y Cocinero, con Intents listos para correo (`mailto:`), teléfono (`ACTION_DIAL` `tel:`) y WhatsApp (`https://wa.me/...`).
    - **Bloqueos backend/despliegue:** `POST /contact` devolvió `404 Not Found` en AWS y continúan pendientes los datos oficiales de soporte (`correoSoporte`, `telefonoSoporte`, `whatsappSoporte`), que permanecen en `null` sin inventar valores.
 
-4. **Estado general del despliegue actual en AWS y configuración local de Firebase:**
-   - En la verificación en vivo contra `https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/`, `GET /recetas`, `POST /login` y `POST /register` devolvieron `500 Internal Server Error`, y `/visitante/sesion`, `/users/me`, `/contact`, `/seguidos` y `/cocineros/{autorId}/*` devolvieron `404 Not Found`. Las pruebas E2E en vivo contra AWS quedan bloqueadas hasta reactivar/redesplegar el stack del backend (`Api_Recetario/main`).
-   - `app/google-services.json` está incluido en `.gitignore` para mantenerse únicamente de forma local y evitar exponer credenciales en Git; la integración Android de Firebase permanece reservada a la rama correspondiente.
+4. **Firebase Cloud Messaging (`core/notificaciones/`) — Integrado completamente en Android contra `Api_Recetario/main`, pendiente de redespliegue en AWS:**
+   - **Android:** configurado con plugin `com.google.gms.google-services` (`4.4.2`), `firebase-bom` (`33.7.0`), `firebase-messaging` y `app/google-services.json` local excluido en `.gitignore` (sin credenciales de Firebase Admin SDK en Android ni exposición de tokens en logs).
+   - **Gestión de tokens:** `RemoteDispositivoFcmRepository` (Retrofit 3 + `kotlinx.serialization` + `Mutex` + `SharedPrefsFcmTokenStorage`) registra vía `POST /devices` tras login/registro/arranque/reconexión, evita registros duplicados, gestiona `onNewToken` desasociando el token anterior, reintenta errores transitorios de red (sin reintentar `401`/`403`) y desasocia con `DELETE /devices` antes de limpiar el JWT al cerrar sesión.
+   - **Recepción y navegación deep-link:** `RecetarioFirebaseMessagingService` + `AndroidNotificador` (canal dedicado `nuevas_recetas` de alta prioridad + canales `likes` y `recomendaciones` creados al arranque) + `NotificacionNavBus` + `FcmSesionViewModel` + `MainActivity` (`singleTop` + `onNewIntent`) + `AppNavHost`. Soporta app cerrada, segundo plano y abierta, deduplicando contra `WorkManager`, y navega directo a `DetalleReceta` con el payload oficial `{ recetaId, tipo: "NUEVA_RECETA" | "LIKE" }`.
+   - **Restricción confirmada del backend para Visitantes:** `POST /devices` y `DELETE /devices` exigen `Authorization: Bearer <jwt>` (`COCINERO` y `EXPLORADOR` admitidos; visitantes anónimos no admitidos, `401`).
+   - **Estado general del despliegue actual en AWS:** en la verificación en vivo contra `https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/`, `POST /devices`, `DELETE /devices`, `POST /notificaciones/token`, `/visitante/sesion`, `/users/me`, `/contact`, `/seguidos` y `/cocineros/{autorId}/*` devolvieron `404 Not Found`, y `GET /recetas`, `POST /login` y `POST /register` devolvieron `500 Internal Server Error`. Las pruebas E2E en vivo contra AWS (incluida la recepción push disparada por `POST /recetas` en AWS) quedan bloqueadas hasta redesplegar `Api_Recetario/main`.
 
 ---
 
@@ -127,7 +131,8 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
 
 ### Requisitos
 - Android Studio (Koala / Ladybug o superior) con **JDK 17** y **Android SDK 35**.
-- Emulador Android (p. ej. `Pixel_8_API35`) o dispositivo físico con API 24+.
+- Emulador Android (p. ej. `Pixel_8_API35` con Google Play Services) o dispositivo físico con API 24+.
+- Archivo `app/google-services.json` del proyecto Firebase (mantenido solo localmente, ignorado en `.gitignore`).
 
 ### Abrir y ejecutar
 1. Abrir la carpeta raíz del proyecto Android en Android Studio y completar *Gradle Sync*.
@@ -154,11 +159,13 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
 
 # Ejecución de pruebas instrumentadas en emulador conectado (HiltTestRunner)
 adb shell am instrument -w -r `
-  -e class com.perezgomez.recetario.ContactoInstrumentedTest,com.perezgomez.recetario.HardwareStorageInstrumentedTest,com.perezgomez.recetario.FollowInstrumentedTest,com.perezgomez.recetario.RecetarioDatabaseRoomTest,com.perezgomez.recetario.OfflineRoomTtsInstrumentedTest,com.perezgomez.recetario.RecetarioInstrumentedTest `
+  -e class com.perezgomez.recetario.FcmInstrumentedTest,com.perezgomez.recetario.ContactoInstrumentedTest,com.perezgomez.recetario.HardwareStorageInstrumentedTest,com.perezgomez.recetario.FollowInstrumentedTest,com.perezgomez.recetario.RecetarioDatabaseRoomTest,com.perezgomez.recetario.OfflineRoomTtsInstrumentedTest,com.perezgomez.recetario.RecetarioInstrumentedTest `
   com.perezgomez.recetario.test/com.perezgomez.recetario.HiltTestRunner
 ```
 
 ### Cobertura de pruebas verificada
-- **Unitarias (`src/test` — 189 pruebas en 26 suites, 0 fallos):** validadores, `ApiCaller` (401/403), `RecetaRepositoryImpl` (SSOT Room + sincronización de `autorId`/`autorNombre`/`siguiendoAutor`), `RemoteFollowRepository` (contrato HTTP Retrofit/OkHttp + Room + errores 401/red), `RemoteContactoRepository`, mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones, almacenamiento temporal de fotos, casos de uso y ViewModels (`Home`, `Favoritos`, `Detalle`, `Form`, `Contacto`, `Follow`).
+- **Unitarias y de contrato HTTP simuladas (`src/test` — 203 pruebas en 28 suites, 0 fallos):** validadores, `ApiCaller` (401/403), `RecetaRepositoryImpl` (SSOT Room + `autorId`/`autorNombre`/`siguiendoAutor`), `RemoteFollowRepository`, `RemoteDispositivoFcmRepository` (`POST/DELETE /devices`, deduplicación, cambio de cuenta, `onNewToken`, visitante, reintentos y `401`), `FcmNotificacionesUseCasesTest` (parser de payloads oficiales, deduplicación con WorkManager, `NotificacionNavBus` y `FcmSesionViewModel`), `RemoteContactoRepository`, mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones locales, almacenamiento temporal de fotos, casos de uso y ViewModels.
 - **Análisis estático (`lintDebug`):** 0 errores.
-- **Instrumentadas (`src/androidTest` — 20 pruebas en 6 suites en `Pixel_8_API35`, 0 fallos):** SQLite Room real + migraciones `v1→v3` y `v2→v3` (consistencia entre recetas del mismo autor y persistencia tras reinicio), almacenamiento temporal `FileProvider`, flujo offline + TTS nativo + reconexión automática, flujo E2E de Visitante/Cocinero/CRUD/Likes/Favoritos, seguimiento en UI (`Seguir` / `Siguiendo` / autoseguimiento / restricción visitante / manejo de errores) y Contáctame con Intents.
+- **Instrumentadas en `Pixel_8_API35` (`src/androidTest` — 24 pruebas en 7 suites, 0 fallos):**
+  - *Verificaciones reales de dispositivo/SDK:* inicialización real de `FirebaseApp` desde `app/google-services.json`, generación real de token FCM contra Firebase desde el emulador (sin exponerlo en logs), creación real de canales (`nuevas_recetas`, `likes`, `recomendaciones`), publicación real en `NotificationManager.activeNotifications` con permiso `POST_NOTIFICATIONS`, SQLite Room real con migraciones `v1→v3` y `v2→v3`, almacenamiento `FileProvider` y TTS nativo.
+  - *Verificaciones UI/E2E con repositorios fake inyectados por Hilt:* navegación deep-link desde notificación en app cerrada y abierta (`onNewIntent`), registro/desasociación FCM al cerrar sesión, flujo offline + reconexión, Visitante/Cocinero/CRUD/Likes/Favoritos, Follow y Contáctame con Intents.
