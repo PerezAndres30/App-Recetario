@@ -12,7 +12,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.perezgomez.recetario.core.domain.error.UnauthorizedException
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DestinoNotificacion
+import com.perezgomez.recetario.core.notificaciones.presentation.FcmSesionViewModel
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.presentation.screens.BienvenidaScreen
 import com.perezgomez.recetario.features.auth.presentation.screens.LoginScreen
@@ -35,17 +36,34 @@ import com.perezgomez.recetario.features.recetas.presentation.viewmodels.HomeVie
 fun AppNavHost(
     startDestination: String,
     authRepository: AuthRepository,
+    fcmSesionViewModel: FcmSesionViewModel,
     navController: NavHostController = rememberNavController(),
 ) {
+    val destinoNotificacion by fcmSesionViewModel.destinoPendiente.collectAsStateWithLifecycle()
+
     LaunchedEffect(Unit) {
-        if (authRepository.haySesion()) {
-            authRepository.sincronizarPerfil().onFailure { error ->
-                if (error is UnauthorizedException) {
-                    authRepository.cerrarSesion()
-                    navController.irALoginLimpiandoPila()
+        fcmSesionViewModel.sincronizarSesionInicial(
+            onSesionExpirada = { navController.irALoginLimpiandoPila() },
+        )
+    }
+
+    LaunchedEffect(destinoNotificacion) {
+        val destino = destinoNotificacion ?: return@LaunchedEffect
+        when (destino) {
+            is DestinoNotificacion.DetalleReceta -> {
+                val actualEntry = navController.currentBackStackEntry
+                val enDetalle = actualEntry?.destination?.route == Rutas.DETALLE
+                val actualId = actualEntry?.arguments?.getString(Rutas.ARG_ID)
+                if (!enDetalle || actualId != destino.recetaId) {
+                    navController.navigate(Rutas.detalle(destino.recetaId)) {
+                        if (enDetalle) {
+                            popUpTo(Rutas.DETALLE) { inclusive = true }
+                        }
+                    }
                 }
             }
         }
+        fcmSesionViewModel.consumirDestino(destino)
     }
 
     NavHost(navController = navController, startDestination = startDestination) {
@@ -63,6 +81,7 @@ fun AppNavHost(
             LoginScreen(
                 viewModel = hiltViewModel<LoginViewModel>(),
                 onAutenticado = {
+                    fcmSesionViewModel.onSesionAutenticada()
                     val destino = if (authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true) {
                         Rutas.HOME
                     } else {
@@ -79,6 +98,7 @@ fun AppNavHost(
             RegisterScreen(
                 viewModel = hiltViewModel<RegisterViewModel>(),
                 onRegistrado = {
+                    fcmSesionViewModel.onSesionAutenticada()
                     val destino = if (authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true) {
                         Rutas.HOME
                     } else {
