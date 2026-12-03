@@ -11,3 +11,4 @@ app/build/
 .kotlin/
 *.apk
 *.aab
+app/google-services.json
