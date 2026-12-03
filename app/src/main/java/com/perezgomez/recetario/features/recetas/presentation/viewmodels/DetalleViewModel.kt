@@ -488,9 +488,10 @@ class DetalleViewModel @Inject constructor(
     ): FollowUiState {
         val autorId = receta.autorId?.takeIf { it.isNotBlank() }
         val nombreAutor = receta.autorNombre?.takeIf { it.isNotBlank() }
-        val usuarioId = obtenerSesionActualUseCase().usuario?.id
-        val esMismoUsuario = receta.esPropia || (autorId != null && usuarioId == autorId)
-        val puedeSeguir = sesionActiva && autorId != null && !esMismoUsuario
+        val usuario = obtenerSesionActualUseCase().usuario
+        val rolPermitido = usuario?.rol?.puedeSeguirCocineros == true
+        val esMismoUsuario = receta.esPropia || (autorId != null && usuario?.id == autorId)
+        val puedeSeguir = sesionActiva && rolPermitido && autorId != null && !esMismoUsuario
         val cambioAutor = previo.cocineroId != autorId
         return previo.copy(
             cocineroId = autorId,
@@ -508,8 +509,10 @@ class DetalleViewModel @Inject constructor(
 
     private fun refrescarSeguimientoSiAplica(receta: Receta, sesionActiva: Boolean) {
         val autorId = receta.autorId?.takeIf { it.isNotBlank() } ?: return
-        val esMismoUsuario = receta.esPropia || obtenerSesionActualUseCase().usuario?.id == autorId
-        if (!sesionActiva || esMismoUsuario) return
+        val usuario = obtenerSesionActualUseCase().usuario
+        val rolPermitido = usuario?.rol?.puedeSeguirCocineros == true
+        val esMismoUsuario = receta.esPropia || usuario?.id == autorId
+        if (!sesionActiva || !rolPermitido || esMismoUsuario) return
         viewModelScope.launch {
             refrescarEstadoSeguimientoUseCase(autorId)
         }
@@ -518,10 +521,11 @@ class DetalleViewModel @Inject constructor(
     private fun asegurarObservacionSeguimiento(receta: Receta, sesionActiva: Boolean) {
         val autorId = receta.autorId?.takeIf { it.isNotBlank() }
         val sesion = obtenerSesionActualUseCase()
+        val rolPermitido = sesion.usuario?.rol?.puedeSeguirCocineros == true
         val esMismoUsuario = receta.esPropia || (autorId != null && sesion.usuario?.id == autorId)
         val claveSesion = sesion.claveActor
 
-        if (!sesionActiva || autorId == null || esMismoUsuario) {
+        if (!sesionActiva || !rolPermitido || autorId == null || esMismoUsuario) {
             followObservacionJob?.cancel()
             cocineroObservado = null
             sesionFollowObservada = null

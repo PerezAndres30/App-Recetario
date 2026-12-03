@@ -14,14 +14,15 @@ class RefrescarEstadoSeguimientoUseCase @Inject constructor(
     private val authRepository: AuthRepository,
 ) {
     suspend operator fun invoke(cocineroId: String): Result<EstadoSeguimiento> {
-        if (!authRepository.haySesion()) {
+        val usuarioActual = authRepository.usuarioActual()
+        if (!authRepository.haySesion() || usuarioActual?.rol?.puedeSeguirCocineros != true) {
             return Result.failure(AppException("Inicia sesión para consultar el seguimiento de cocineros."))
         }
         val limpio = cocineroId.trim()
         if (limpio.isBlank()) {
             return Result.failure(AppException("No se encontró la información del autor de esta receta."))
         }
-        if (authRepository.usuarioActual()?.id == limpio) {
+        if (usuarioActual.id == limpio) {
             return Result.success(EstadoSeguimiento(cocineroId = limpio, siguiendo = false, esSimulado = false))
         }
         return followRepository.refrescarEstadoSeguimiento(limpio)

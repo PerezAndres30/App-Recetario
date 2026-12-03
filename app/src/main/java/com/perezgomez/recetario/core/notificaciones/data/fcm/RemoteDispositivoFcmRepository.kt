@@ -189,7 +189,9 @@ class RemoteDispositivoFcmRepository internal constructor(
 
     private fun usuarioAutenticadoId(): String? {
         if (sessionStorage.token().isNullOrBlank()) return null
-        return sessionStorage.usuario()?.id?.takeIf { it.isNotBlank() }
+        val usuario = sessionStorage.usuario() ?: return null
+        if (!usuario.rol.puedeRecibirNotificacionesSeguimiento) return null
+        return usuario.id.takeIf { it.isNotBlank() }
     }
 
     companion object {

@@ -14,7 +14,7 @@ class SincronizarSeguidosUseCase @Inject constructor(
     private val authRepository: AuthRepository,
 ) {
     suspend operator fun invoke(): Result<List<CocineroSeguido>> {
-        if (!authRepository.haySesion()) {
+        if (!authRepository.haySesion() || authRepository.usuarioActual()?.rol?.puedeSeguirCocineros != true) {
             return Result.failure(AppException("Inicia sesión para consultar tus cocineros seguidos."))
         }
         return followRepository.sincronizarSeguidos()

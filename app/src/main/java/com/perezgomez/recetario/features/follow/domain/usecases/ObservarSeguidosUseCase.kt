@@ -13,7 +13,9 @@ class ObservarSeguidosUseCase @Inject constructor(
     private val authRepository: AuthRepository,
 ) {
     operator fun invoke(): Flow<List<CocineroSeguido>> {
-        if (!authRepository.haySesion()) return flowOf(emptyList())
+        if (!authRepository.haySesion() || authRepository.usuarioActual()?.rol?.puedeSeguirCocineros != true) {
+            return flowOf(emptyList())
+        }
         return followRepository.observarSeguidos()
     }
 }

@@ -20,13 +20,22 @@ class ProcesarNotificacionPushUseCase @Inject constructor(
         push: NotificacionPush,
         ahoraMs: Long = System.currentTimeMillis(),
     ): Boolean {
+        val usuario = authRepository.usuarioActual()
+        val puedeRecibirPushSeguimiento =
+            authRepository.haySesion() && usuario?.rol?.puedeRecibirNotificacionesSeguimiento == true
+
+        // Los visitantes sin registro no reciben notificaciones relacionadas con seguimiento ni likes privados.
+        if (!puedeRecibirPushSeguimiento) {
+            return false
+        }
+
         val claveDeduplicacion = "${push.tipo.name}:${push.recetaId ?: push.titulo}"
         if (prefs.yaNotificadoPushReciente(claveDeduplicacion, VENTANA_DEDUPLICACION_MS, ahoraMs)) {
             return false
         }
         prefs.registrarPushReciente(claveDeduplicacion, ahoraMs)
 
-        val userId = authRepository.usuarioActual()?.id
+        val userId = usuario?.id
         when (push.tipo) {
             TipoNotificacionPush.NUEVA_RECETA -> {
                 // Evita que RecomendacionWorker (WorkManager) recomiende duplicadamente la misma receta.

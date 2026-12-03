@@ -1,9 +1,11 @@
 package com.perezgomez.recetario.features.auth.domain.entities
 
 /**
- * Roles autenticados del sistema. El visitante anónimo no es un rol autenticado.
- * - [COCINERO]: puede crear, editar y eliminar sus propias recetas además de interactuar.
- * - [EXPLORADOR]: usuario autenticado enfocado en consulta, likes, favoritos y contacto.
+ * Roles autenticados del sistema. El visitante sin registro no es un rol autenticado:
+ * puede explorar recetas, ver detalles, dar likes, usar TTS/temporizador/voz y Contáctame,
+ * pero no puede seguir cocineros ni recibir notificaciones de seguimiento.
+ * - [COCINERO]: gestión completa de sus recetas + favoritos, seguimiento y notificaciones FCM.
+ * - [EXPLORADOR]: consulta, likes, favoritos, seguimiento de cocineros, notificaciones FCM y contacto.
  */
 enum class RolUsuario {
     COCINERO,
@@ -12,6 +14,12 @@ enum class RolUsuario {
 
     val puedeGestionarRecetas: Boolean
         get() = this == COCINERO
+
+    val puedeSeguirCocineros: Boolean
+        get() = this == COCINERO || this == EXPLORADOR
+
+    val puedeRecibirNotificacionesSeguimiento: Boolean
+        get() = this == COCINERO || this == EXPLORADOR
 
     companion object {
         fun fromRaw(raw: String?): RolUsuario {

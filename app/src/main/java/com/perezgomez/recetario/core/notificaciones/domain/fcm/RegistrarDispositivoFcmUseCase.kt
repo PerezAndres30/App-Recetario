@@ -15,7 +15,8 @@ class RegistrarDispositivoFcmUseCase @Inject constructor(
     private val authRepository: AuthRepository,
 ) {
     suspend operator fun invoke(forzar: Boolean = false): Result<Unit> {
-        if (!authRepository.haySesion()) {
+        val usuario = authRepository.usuarioActual()
+        if (!authRepository.haySesion() || usuario?.rol?.puedeRecibirNotificacionesSeguimiento != true) {
             return Result.success(Unit)
         }
         return dispositivoFcmRepository.registrarDispositivoActual(forzar = forzar)

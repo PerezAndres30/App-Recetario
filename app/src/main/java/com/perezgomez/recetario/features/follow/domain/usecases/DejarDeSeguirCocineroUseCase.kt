@@ -19,14 +19,14 @@ class DejarDeSeguirCocineroUseCase @Inject constructor(
         cocineroId: String,
         esRecetaPropia: Boolean = false,
     ): Result<EstadoSeguimiento> {
-        if (!authRepository.haySesion()) {
+        val usuarioActual = authRepository.usuarioActual()
+        if (!authRepository.haySesion() || usuarioActual?.rol?.puedeSeguirCocineros != true) {
             return Result.failure(AppException("Inicia sesión para gestionar a quién sigues."))
         }
         if (cocineroId.isBlank()) {
             return Result.failure(AppException("No se encontró la información del autor de esta receta."))
         }
-        val usuarioActualId = authRepository.usuarioActual()?.id
-        if (esRecetaPropia || usuarioActualId == cocineroId) {
+        if (esRecetaPropia || usuarioActual.id == cocineroId) {
             return Result.failure(AppException("No puedes dejar de seguirte a ti mismo."))
         }
         return followRepository.dejarDeSeguir(cocineroId)

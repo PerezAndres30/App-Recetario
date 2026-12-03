@@ -195,7 +195,9 @@ class RemoteFollowRepository @Inject constructor(
 
     private fun resolverUsuarioAutenticadoId(): String? {
         if (sessionStorage.token().isNullOrBlank()) return null
-        return sessionStorage.usuario()?.id?.takeIf { it.isNotBlank() }
+        val usuario = sessionStorage.usuario() ?: return null
+        if (!usuario.rol.puedeSeguirCocineros) return null
+        return usuario.id.takeIf { it.isNotBlank() }
     }
 
     private fun actorKeyDe(userId: String): String = "USER#$userId"

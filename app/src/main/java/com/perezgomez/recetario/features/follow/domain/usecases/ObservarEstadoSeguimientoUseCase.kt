@@ -17,7 +17,12 @@ class ObservarEstadoSeguimientoUseCase @Inject constructor(
 ) {
     operator fun invoke(cocineroId: String): Flow<EstadoSeguimiento> {
         val usuarioActual = authRepository.usuarioActual()
-        if (!authRepository.haySesion() || cocineroId.isBlank() || usuarioActual?.id == cocineroId) {
+        if (
+            !authRepository.haySesion() ||
+            usuarioActual?.rol?.puedeSeguirCocineros != true ||
+            cocineroId.isBlank() ||
+            usuarioActual.id == cocineroId
+        ) {
             return flowOf(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = false))
         }
         return followRepository.observarEstadoSeguimiento(cocineroId)
