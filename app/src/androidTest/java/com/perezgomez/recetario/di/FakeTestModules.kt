@@ -5,6 +5,11 @@ import com.perezgomez.recetario.core.domain.error.AppException
 import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.core.network.TokenProvider
 import com.perezgomez.recetario.core.network.VisitorTokenProvider
+import com.perezgomez.recetario.core.notificaciones.di.FcmModule
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DispositivoFcmRepository
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenProvider
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenStorage
 import com.perezgomez.recetario.features.auth.di.AuthRepositoryModule
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
@@ -455,6 +460,88 @@ class FakeAndroidContactoRepository @Inject constructor() : ContactoRepository {
     }
 }
 
+@Singleton
+class FakeAndroidFcmTokenProvider @Inject constructor() : FcmTokenProvider {
+    var token: String = "fcm-token-emulador-1234567890"
+    override suspend fun obtenerTokenActual(): Result<String> = Result.success(token)
+}
+
+@Singleton
+class FakeAndroidFcmTokenStorage @Inject constructor() : FcmTokenStorage {
+    var registrado: String? = null
+    var usuario: String? = null
+    var ultimoConocido: String? = null
+
+    fun reiniciar() {
+        registrado = null
+        usuario = null
+        ultimoConocido = null
+    }
+
+    override fun tokenRegistrado(): String? = registrado
+    override fun usuarioAsociado(): String? = usuario
+    override fun ultimoTokenConocido(): String? = ultimoConocido
+    override fun guardarUltimoTokenConocido(token: String) { ultimoConocido = token }
+    override fun marcarRegistrado(userId: String, token: String) {
+        usuario = userId
+        registrado = token
+        ultimoConocido = token
+    }
+    override fun limpiarRegistro() {
+        usuario = null
+        registrado = null
+    }
+}
+
+@Singleton
+class FakeAndroidDispositivoFcmRepository @Inject constructor(
+    private val session: InMemorySessionStorage,
+) : DispositivoFcmRepository {
+    private val _estado = MutableStateFlow(EstadoRegistroFcm.INACTIVO)
+    override val estadoSincronizacion: StateFlow<EstadoRegistroFcm> = _estado.asStateFlow()
+
+    var llamadasRegistrar: Int = 0
+    var llamadasActualizarToken: Int = 0
+    var llamadasDesasociar: Int = 0
+
+    fun reiniciar() {
+        llamadasRegistrar = 0
+        llamadasActualizarToken = 0
+        llamadasDesasociar = 0
+        _estado.value = EstadoRegistroFcm.INACTIVO
+    }
+
+    override suspend fun registrarDispositivoActual(forzar: Boolean): Result<Unit> {
+        if (session.token().isNullOrBlank()) {
+            _estado.value = EstadoRegistroFcm.RESTRINGIDO_VISITANTE
+            return Result.success(Unit)
+        }
+        llamadasRegistrar++
+        _estado.value = EstadoRegistroFcm.REGISTRADO
+        return Result.success(Unit)
+    }
+
+    override suspend fun actualizarTokenRenovado(nuevoToken: String): Result<Unit> {
+        llamadasActualizarToken++
+        _estado.value = if (session.token().isNullOrBlank()) {
+            EstadoRegistroFcm.RESTRINGIDO_VISITANTE
+        } else {
+            EstadoRegistroFcm.REGISTRADO
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun desasociarDispositivoActual(): Result<Unit> {
+        llamadasDesasociar++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return Result.success(Unit)
+    }
+
+    override fun limpiarEstadoLocal() {
+        _estado.value = EstadoRegistroFcm.INACTIVO
+    }
+}
+
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
@@ -464,9 +551,22 @@ class FakeAndroidContactoRepository @Inject constructor() : ContactoRepository {
         ConnectivityModule::class,
         FollowModule::class,
         ContactoModule::class,
+        FcmModule::class,
     ],
 )
 abstract class FakeTestRepositoriesModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindFcmTokenProvider(impl: FakeAndroidFcmTokenProvider): FcmTokenProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindFcmTokenStorage(impl: FakeAndroidFcmTokenStorage): FcmTokenStorage
+
+    @Binds
+    @Singleton
+    abstract fun bindDispositivoFcmRepository(impl: FakeAndroidDispositivoFcmRepository): DispositivoFcmRepository
 
     @Binds
     @Singleton

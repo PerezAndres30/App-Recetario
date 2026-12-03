@@ -1,5 +1,6 @@
 package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
@@ -15,6 +16,7 @@ import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarCatalo
 import com.perezgomez.recetario.features.recetas.presentation.screens.ListaUi
 import com.perezgomez.recetario.features.recetas.presentation.screens.ModoHome
 import com.perezgomez.recetario.util.FakeAuthRepository
+import com.perezgomez.recetario.util.FakeDispositivoFcmRepository
 import com.perezgomez.recetario.util.FakeObservadorConectividad
 import com.perezgomez.recetario.util.FakeRecetaRepository
 import com.perezgomez.recetario.util.MainDispatcherRule
@@ -36,6 +38,7 @@ class HomeViewModelTest {
 
     private lateinit var recetaRepository: FakeRecetaRepository
     private lateinit var authRepository: FakeAuthRepository
+    private lateinit var fcmRepository: FakeDispositivoFcmRepository
     private lateinit var conectividad: FakeObservadorConectividad
     private lateinit var viewModel: HomeViewModel
 
@@ -66,6 +69,7 @@ class HomeViewModelTest {
     fun setUp() {
         recetaRepository = FakeRecetaRepository()
         authRepository = FakeAuthRepository(Usuario("user-1", "Carlos", "carlos@test.com"))
+        fcmRepository = FakeDispositivoFcmRepository()
         conectividad = FakeObservadorConectividad(conectadoInicial = true)
         viewModel = crearViewModel(authRepository)
     }
@@ -73,6 +77,7 @@ class HomeViewModelTest {
     private fun crearViewModel(
         auth: FakeAuthRepository,
         red: FakeObservadorConectividad = conectividad,
+        fcm: FakeDispositivoFcmRepository = fcmRepository,
     ) = HomeViewModel(
         observarCatalogoUseCase = ObservarCatalogoRecetasUseCase(recetaRepository),
         refrescarCatalogoUseCase = RefrescarCatalogoRecetasUseCase(recetaRepository),
@@ -83,6 +88,7 @@ class HomeViewModelTest {
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
         cerrarSesionUseCase = CerrarSesionUseCase(auth),
+        desasociarDispositivoFcmUseCase = DesasociarDispositivoFcmUseCase(fcm, auth),
         observadorConectividad = red,
     )
 
@@ -186,8 +192,9 @@ class HomeViewModelTest {
     }
 
     @Test
-    fun onCerrarSesion_limpiaSesionYCambiaAModoExplorar() {
+    fun onCerrarSesion_limpiaSesionYCambiaAModoExplorar() = runTest {
         viewModel.onCerrarSesion()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
         val state = viewModel.uiState.value
         assertTrue(state.sesionCerrada)
@@ -312,5 +319,21 @@ class HomeViewModelTest {
 
         val contenido = viewModel.uiState.value.lista as ListaUi.Contenido
         assertEquals(1, contenido.recetas.size)
+    }
+
+    @Test
+    fun onCerrarSesion_desasociaDispositivoFcmAntesDeLimpiarJwt() = runTest {
+        var sesionActivaAlDesasociar = false
+        fcmRepository.onDesasociar = {
+            sesionActivaAlDesasociar = authRepository.haySesion()
+        }
+
+        viewModel.onCerrarSesion()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, fcmRepository.llamadasDesasociar)
+        assertTrue(sesionActivaAlDesasociar)
+        assertFalse(authRepository.haySesion())
+        assertTrue(viewModel.uiState.value.sesionCerrada)
     }
 }

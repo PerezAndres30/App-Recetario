@@ -12,6 +12,10 @@ import com.perezgomez.recetario.core.hardware.voz.domain.ComandoVoz
 import com.perezgomez.recetario.core.hardware.voz.domain.EstadoVoz
 import com.perezgomez.recetario.core.hardware.voz.domain.ReconocedorVozEngine
 import com.perezgomez.recetario.core.network.ObservadorConectividad
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DispositivoFcmRepository
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenProvider
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenStorage
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
@@ -838,5 +842,92 @@ class FakeVibradorEngine(
 
     override fun cancelar() {
         cancelado = true
+    }
+}
+
+class FakeFcmTokenProvider(
+    var tokenActual: String = "fcm-token-dispositivo-1234567890",
+    var deberiaFallar: Boolean = false,
+) : FcmTokenProvider {
+    var llamadasObtener = 0
+    override suspend fun obtenerTokenActual(): Result<String> {
+        llamadasObtener++
+        return if (deberiaFallar) {
+            Result.failure(AppException("No se pudo obtener el token FCM."))
+        } else {
+            Result.success(tokenActual)
+        }
+    }
+}
+
+class FakeFcmTokenStorage : FcmTokenStorage {
+    var registrado: String? = null
+    var usuario: String? = null
+    var ultimoConocido: String? = null
+
+    override fun tokenRegistrado(): String? = registrado
+    override fun usuarioAsociado(): String? = usuario
+    override fun ultimoTokenConocido(): String? = ultimoConocido
+    override fun guardarUltimoTokenConocido(token: String) { ultimoConocido = token }
+    override fun marcarRegistrado(userId: String, token: String) {
+        usuario = userId
+        registrado = token
+        ultimoConocido = token
+    }
+    override fun limpiarRegistro() {
+        usuario = null
+        registrado = null
+    }
+}
+
+class FakeDispositivoFcmRepository : DispositivoFcmRepository {
+    private val _estado = MutableStateFlow(EstadoRegistroFcm.INACTIVO)
+    override val estadoSincronizacion: StateFlow<EstadoRegistroFcm> = _estado.asStateFlow()
+
+    var llamadasRegistrar = 0
+    var llamadasActualizarToken = 0
+    var llamadasDesasociar = 0
+    var llamadasLimpiarLocal = 0
+    var ultimoTokenActualizado: String? = null
+    var deberiaFallar = false
+    var onDesasociar: (() -> Unit)? = null
+
+    override suspend fun registrarDispositivoActual(forzar: Boolean): Result<Unit> {
+        llamadasRegistrar++
+        return if (deberiaFallar) {
+            _estado.value = EstadoRegistroFcm.ERROR
+            Result.failure(AppException("Error simulado al registrar dispositivo"))
+        } else {
+            _estado.value = EstadoRegistroFcm.REGISTRADO
+            Result.success(Unit)
+        }
+    }
+
+    override suspend fun actualizarTokenRenovado(nuevoToken: String): Result<Unit> {
+        llamadasActualizarToken++
+        ultimoTokenActualizado = nuevoToken
+        return if (deberiaFallar) {
+            _estado.value = EstadoRegistroFcm.ERROR
+            Result.failure(AppException("Error simulado al actualizar token"))
+        } else {
+            _estado.value = EstadoRegistroFcm.REGISTRADO
+            Result.success(Unit)
+        }
+    }
+
+    override suspend fun desasociarDispositivoActual(): Result<Unit> {
+        llamadasDesasociar++
+        onDesasociar?.invoke()
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return if (deberiaFallar) {
+            Result.failure(AppException("Error simulado al desasociar dispositivo"))
+        } else {
+            Result.success(Unit)
+        }
+    }
+
+    override fun limpiarEstadoLocal() {
+        llamadasLimpiarLocal++
+        _estado.value = EstadoRegistroFcm.INACTIVO
     }
 }
