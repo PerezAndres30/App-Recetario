@@ -39,7 +39,7 @@ app/src/main/java/com/perezgomez/recetario/
 │   ├── auth/              # Bienvenida, Login, Registro, sesión persistente JWT y visitante anónimo
 │   ├── recetas/           # Explorar, Mis recetas, Favoritos, Detalle (+ TTS), Formulario CRUD (+ foto)
 │   ├── follow/            # Seguimiento de cocineros (contrato de dominio + simulación local aislada; pendiente de API)
-│   └── contacto/          # Contáctame (formulario validado + Intents correo/teléfono/WhatsApp; pendiente de API)
+│   └── contacto/          # Contáctame (formulario validado conectado a `POST /contact` + Intents correo/teléfono/WhatsApp)
 └── ui/theme/              # Color, Type, Shape, Theme editorial fijo
 ```
 
@@ -102,9 +102,8 @@ Rutas consumidas actualmente contra `recetario-api` (API Gateway + Lambda + Dyna
    - **Estado actual:** contrato de dominio (`FollowRepository`), casos de uso reactivos con `Flow` e integración visual en `DetalleScreen`. Utiliza temporalmente `SimulatedFollowRepository` **bloqueado en compilaciones de producción** (`BuildConfig.DEBUG`) y etiquetado explícitamente como simulación local. En respuestas reales del backend actual (`RecetaDto`), `autorId` es `null` y el botón de seguimiento permanece oculto para evitar operaciones ficticias.
    - **Pendiente del backend:** exponer `autorId` y `autorNombre` (y opcionalmente `siguiendoAutor`) en las respuestas de recetas, y publicar los endpoints oficiales para seguir, dejar de seguir y consultar seguidos. Al recibirlos, se implementará `RemoteFollowRepository` + tabla confirmada en Room sustituyendo únicamente el binding en `FollowModule.kt`.
 
-2. **Pantalla Contáctame (`features/contacto/`) — Pendiente de API real y datos oficiales:**
-   - **Estado actual:** pantalla accesible para **Visitante** y **Cocinero**, formulario provisional (`nombre`, `correo`, `asunto`, `mensaje`) con validaciones en dominio y ViewModel, y construcción de Android Intents para correo (`mailto:`), teléfono (`ACTION_DIAL` `tel:`) y WhatsApp (`https://wa.me/...`). Utiliza `PendingRemoteContactoRepository`, que **no simula envíos exitosos** en producción ni inventa direcciones/teléfonos oficiales.
-   - **Pendiente del backend y equipo:** definir el endpoint oficial del formulario de contacto y confirmar los datos oficiales de soporte (correo, teléfono y WhatsApp) para sustituir `PendingRemoteContactoRepository` en `ContactoModule.kt`.
+2. **Pantalla Contáctame (`features/contacto/`) — Conectada:** formulario (`nombre`, `correo`, `asunto`, `mensaje`) enviado a `POST /contact`, y accesos directos a correo (`alexperez071130@gmail.com`), llamada (`+52 962 599 6018`) y WhatsApp (mismo número). Los datos viven en `RemoteContactoRepository`.
+
 
 ---
 
