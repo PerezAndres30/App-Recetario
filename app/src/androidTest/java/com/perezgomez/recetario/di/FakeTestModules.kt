@@ -374,10 +374,16 @@ class FakeAndroidFollowRepository @Inject constructor(
     private val seguidosPorUsuario = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     var simularError: Boolean = false
     var mensajeError: String = "No se pudo actualizar el seguimiento en este momento."
+    var llamadasRefrescar: Int = 0
+    var llamadasSeguir: Int = 0
+    var llamadasDejarDeSeguir: Int = 0
 
     fun reiniciar() {
         seguidosPorUsuario.value = emptyMap()
         simularError = false
+        llamadasRefrescar = 0
+        llamadasSeguir = 0
+        llamadasDejarDeSeguir = 0
     }
 
     override fun observarEstadoSeguimiento(cocineroId: String): Flow<EstadoSeguimiento> {
@@ -401,6 +407,7 @@ class FakeAndroidFollowRepository @Inject constructor(
     }
 
     override suspend fun refrescarEstadoSeguimiento(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasRefrescar++
         if (simularError) return Result.failure(AppException(mensajeError))
         val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
             ?: return Result.failure(AppException("Inicia sesión para seguir a otros cocineros."))
@@ -420,9 +427,15 @@ class FakeAndroidFollowRepository @Inject constructor(
         return Result.success(seguidosPorUsuario.value[userId].orEmpty().map { CocineroSeguido(autorId = it) })
     }
 
-    override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> = actualizar(cocineroId, true)
+    override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasSeguir++
+        return actualizar(cocineroId, true)
+    }
 
-    override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> = actualizar(cocineroId, false)
+    override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasDejarDeSeguir++
+        return actualizar(cocineroId, false)
+    }
 
     private fun actualizar(cocineroId: String, seguir: Boolean): Result<EstadoSeguimiento> {
         if (simularError) return Result.failure(AppException(mensajeError))

@@ -2,6 +2,7 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
 import androidx.lifecycle.SavedStateHandle
 import com.perezgomez.recetario.core.navigation.Rutas
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
@@ -457,20 +458,50 @@ class DetalleViewModelTest {
     }
 
     @Test
-    fun follow_visitanteNoAutenticado_restringeAccionYNoInvocaRepositorio() = runTest {
+    fun follow_visitanteNoAutenticado_restringeAccionYNoRealizaNingunaSolicitudDeSeguimiento() = runTest {
         val authVisitante = FakeAuthRepository(null)
         val vm = crearViewModel("receta-global-100", auth = authVisitante)
         vm.cargar()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
+        // Al cargar y al reconectar, el visitante nunca debe consultar ni mutar seguimiento
         assertFalse(vm.uiState.value.followState.puedeSeguir)
+        assertEquals(0, followRepository.llamadasRefrescar)
+        conectividad.establecerConectividad(false)
+        conectividad.establecerConectividad(true)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, followRepository.llamadasRefrescar)
 
         vm.onToggleSeguir()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(0, followRepository.llamadasSeguir)
+        assertEquals(0, followRepository.llamadasDejarDeSeguir)
         assertFalse(vm.uiState.value.followState.siguiendo)
         assertEquals("Inicia sesión para seguir a otros cocineros.", vm.uiState.value.followState.error)
+    }
+
+    @Test
+    fun follow_exploradorAutenticado_puedeSeguirYDejarDeSeguirOtroAutor() = runTest {
+        val authExplorador = FakeAuthRepository(
+            Usuario("exp-1", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
+        val vm = crearViewModel("receta-global-100", auth = authExplorador)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.followState.puedeSeguir)
+        assertTrue(followRepository.llamadasRefrescar >= 1)
+
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.followState.siguiendo)
+        assertEquals(1, followRepository.llamadasSeguir)
+
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.followState.siguiendo)
+        assertEquals(1, followRepository.llamadasDejarDeSeguir)
     }
 
     @Test

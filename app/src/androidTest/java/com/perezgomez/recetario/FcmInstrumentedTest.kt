@@ -25,6 +25,7 @@ import com.perezgomez.recetario.core.notificaciones.domain.fcm.ProcesarNotificac
 import com.perezgomez.recetario.di.FakeAndroidAuthRepository
 import com.perezgomez.recetario.di.FakeAndroidDispositivoFcmRepository
 import com.perezgomez.recetario.di.FakeAndroidRecetaRepository
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -214,6 +215,22 @@ class FcmInstrumentedTest {
             cuerpoRemoto = "Mole Poblano Comunitario",
         )
 
+        // 1) Visitante sin registro NO debe recibir notificaciones relacionadas con el seguimiento
+        authRepository.establecerSesion(null)
+        assertFalse(procesarNotificacionPushUseCase(push, ahoraMs = System.currentTimeMillis()))
+        Thread.sleep(300)
+        assertTrue(
+            "Visitante sin registro no debe ver notificaciones de seguimiento",
+            manager.activeNotifications.none {
+                it.packageName == context.packageName &&
+                    it.notification.channelId == AndroidNotificador.CANAL_NUEVAS_RECETAS
+            },
+        )
+
+        // 2) Usuario autenticado (EXPLORADOR o COCINERO) SÍ recibe la notificación en canal nuevas_recetas
+        authRepository.establecerSesion(
+            Usuario("user-exp", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
         val mostrada = procesarNotificacionPushUseCase(push, ahoraMs = System.currentTimeMillis())
         assertTrue(mostrada)
         // Una entrega inmediata idéntica debe deduplicarse

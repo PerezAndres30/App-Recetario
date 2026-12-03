@@ -15,9 +15,13 @@ class RolUsuarioTest {
 
         assertEquals(RolUsuario.COCINERO, cocinero)
         assertTrue(cocinero.puedeGestionarRecetas)
+        assertTrue(cocinero.puedeSeguirCocineros)
+        assertTrue(cocinero.puedeRecibirNotificacionesSeguimiento)
 
         assertEquals(RolUsuario.EXPLORADOR, explorador)
         assertFalse(explorador.puedeGestionarRecetas)
+        assertTrue(explorador.puedeSeguirCocineros)
+        assertTrue(explorador.puedeRecibirNotificacionesSeguimiento)
 
         assertEquals(RolUsuario.EXPLORADOR, lector)
     }

@@ -4,6 +4,7 @@ import com.perezgomez.recetario.core.notificaciones.domain.LikeNuevo
 import com.perezgomez.recetario.core.notificaciones.domain.NotificacionesPrefs
 import com.perezgomez.recetario.core.notificaciones.domain.NotificadorSistema
 import com.perezgomez.recetario.core.notificaciones.presentation.FcmSesionViewModel
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
@@ -109,6 +110,50 @@ class FcmNotificacionesUseCasesTest {
         // Segunda entrega dentro de 30 segundos: deduplicada
         assertFalse(useCase(push, ahoraMs = 110_000L))
         assertEquals(1, notificador.nuevasRecetas.size)
+    }
+
+    @Test
+    fun procesarPush_visitanteSuprimeNotificacionesDeSeguimiento_exploradorYCocineroSiLasReciben() {
+        val push = NotificacionPush(
+            tipo = TipoNotificacionPush.NUEVA_RECETA,
+            recetaId = "rec-nueva-permiso",
+            titulo = "Chef Sofía publicó una receta",
+            cuerpo = "Pozole Verde",
+        )
+
+        // 1) Visitante sin registro -> NO recibe notificaciones de seguimiento
+        val notificadorVisitante = FakeNotificadorFcm()
+        val ucVisitante = ProcesarNotificacionPushUseCase(
+            notificador = notificadorVisitante,
+            prefs = FakePrefsFcm(),
+            authRepository = FakeAuthRepository(null),
+        )
+        assertFalse(ucVisitante(push, ahoraMs = 300_000L))
+        assertTrue(notificadorVisitante.nuevasRecetas.isEmpty())
+
+        // 2) Explorador autenticado -> SÍ recibe notificaciones de seguimiento
+        val notificadorExplorador = FakeNotificadorFcm()
+        val ucExplorador = ProcesarNotificacionPushUseCase(
+            notificador = notificadorExplorador,
+            prefs = FakePrefsFcm(),
+            authRepository = FakeAuthRepository(
+                Usuario("exp-1", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+            ),
+        )
+        assertTrue(ucExplorador(push, ahoraMs = 300_000L))
+        assertEquals(1, notificadorExplorador.nuevasRecetas.size)
+
+        // 3) Cocinero autenticado -> SÍ recibe notificaciones de seguimiento
+        val notificadorCocinero = FakeNotificadorFcm()
+        val ucCocinero = ProcesarNotificacionPushUseCase(
+            notificador = notificadorCocinero,
+            prefs = FakePrefsFcm(),
+            authRepository = FakeAuthRepository(
+                Usuario("coc-1", "Chef Ana", "ana@test.com", RolUsuario.COCINERO),
+            ),
+        )
+        assertTrue(ucCocinero(push, ahoraMs = 300_000L))
+        assertEquals(1, notificadorCocinero.nuevasRecetas.size)
     }
 
     @Test

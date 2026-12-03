@@ -1,5 +1,6 @@
 package com.perezgomez.recetario.features.follow.domain.usecases
 
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.follow.domain.entities.CocineroSeguido
 import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
@@ -129,6 +130,26 @@ class FollowUseCasesTest {
         assertEquals(listOf("chef-2"), lista.map { it.autorId })
         assertEquals(listOf("chef-2"), observarCocinero().first().map { it.autorId })
         assertEquals(1, followRepository.llamadasSincronizar)
+    }
+
+    @Test
+    fun rolExploradorAutenticado_puedeSeguirDejarDeSeguirRefrescarYSincronizarSeguidos() = runTest {
+        val authExplorador = FakeAuthRepository(
+            Usuario("exp-1", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
+        val observar = ObservarEstadoSeguimientoUseCase(followRepository, authExplorador)
+        val seguir = SeguirCocineroUseCase(followRepository, authExplorador)
+        val dejarDeSeguir = DejarDeSeguirCocineroUseCase(followRepository, authExplorador)
+        val refrescar = RefrescarEstadoSeguimientoUseCase(followRepository, authExplorador)
+        val sincronizar = SincronizarSeguidosUseCase(followRepository, authExplorador)
+
+        assertTrue(seguir("chef-2").getOrThrow().siguiendo)
+        assertTrue(observar("chef-2").first().siguiendo)
+        assertTrue(refrescar("chef-2").getOrThrow().siguiendo)
+        assertEquals(listOf("chef-2"), sincronizar().getOrThrow().map { it.autorId })
+
+        assertFalse(dejarDeSeguir("chef-2").getOrThrow().siguiendo)
+        assertFalse(observar("chef-2").first().siguiendo)
     }
 
     private class StubFollowRepository : FollowRepository {
