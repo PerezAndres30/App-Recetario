@@ -108,6 +108,12 @@ class FakeAndroidAuthRepository @Inject constructor(
         return Result.success(usuario)
     }
 
+    override suspend fun sincronizarPerfil(): Result<Usuario> {
+        val actual = session.usuario()
+            ?: return Result.failure(IllegalStateException("Sin sesión"))
+        return Result.success(actual)
+    }
+
     override fun haySesion(): Boolean = !session.token().isNullOrBlank()
 
     override fun usuarioActual(): Usuario? = session.usuario()

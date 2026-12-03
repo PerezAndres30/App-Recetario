@@ -22,6 +22,8 @@ import com.perezgomez.recetario.util.FakeFollowRepository
 import com.perezgomez.recetario.util.FakeObservadorConectividad
 import com.perezgomez.recetario.util.FakeRecetaRepository
 import com.perezgomez.recetario.util.FakeRecetaTtsService
+import com.perezgomez.recetario.util.FakeReconocedorVozEngine
+import com.perezgomez.recetario.util.FakeVibradorEngine
 import com.perezgomez.recetario.util.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -42,6 +44,8 @@ class DetalleViewModelTest {
     private lateinit var authRepository: FakeAuthRepository
     private lateinit var followRepository: FakeFollowRepository
     private lateinit var fakeTtsService: FakeRecetaTtsService
+    private lateinit var fakeVozEngine: FakeReconocedorVozEngine
+    private lateinit var fakeVibradorEngine: FakeVibradorEngine
     private lateinit var conectividad: FakeObservadorConectividad
 
     private val recetaGlobal = Receta(
@@ -77,6 +81,8 @@ class DetalleViewModelTest {
         authRepository = FakeAuthRepository(Usuario("user-1", "Chef Ivan", "ivan@test.com"))
         followRepository = FakeFollowRepository()
         fakeTtsService = FakeRecetaTtsService()
+        fakeVozEngine = FakeReconocedorVozEngine()
+        fakeVibradorEngine = FakeVibradorEngine()
         conectividad = FakeObservadorConectividad(conectadoInicial = true)
         recetaRepository.recetas.add(recetaGlobal)
         recetaRepository.recetas.add(recetaPropia)
@@ -99,6 +105,8 @@ class DetalleViewModelTest {
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
         cerrarSesionUseCase = CerrarSesionUseCase(auth),
         recetaTtsService = fakeTtsService,
+        reconocedorVozEngine = fakeVozEngine,
+        vibradorEngine = fakeVibradorEngine,
         observadorConectividad = red,
         savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to recetaId)),
     )

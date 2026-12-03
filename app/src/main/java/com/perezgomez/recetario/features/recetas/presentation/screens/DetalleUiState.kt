@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.features.recetas.presentation.screens
 
 import androidx.compose.runtime.Immutable
+import com.perezgomez.recetario.core.hardware.voz.domain.EstadoVoz
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.tts.EstadoLectura
 
@@ -26,6 +27,15 @@ data class FollowUiState(
 }
 
 @Immutable
+data class TemporizadorUiState(
+    val duracionTotalSegundos: Int = 0,
+    val segundosRestantes: Int = 0,
+    val corriendo: Boolean = false,
+    val finalizado: Boolean = false,
+    val vibradorDisponible: Boolean = false,
+)
+
+@Immutable
 data class DetalleUiState(
     val contenido: DetalleContenido = DetalleContenido.Cargando,
     val estaAutenticado: Boolean = false,
@@ -41,4 +51,6 @@ data class DetalleUiState(
     val sesionExpirada: Boolean = false,
     val mensaje: String? = null,
     val ttsState: EstadoLectura = EstadoLectura(),
+    val vozState: EstadoVoz = EstadoVoz(),
+    val temporizadorState: TemporizadorUiState = TemporizadorUiState(),
 )

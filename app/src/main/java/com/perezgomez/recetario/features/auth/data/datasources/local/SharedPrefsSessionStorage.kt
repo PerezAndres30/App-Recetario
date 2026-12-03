@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.features.auth.data.datasources.local
 
 import android.content.Context
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -19,6 +20,7 @@ class SharedPrefsSessionStorage @Inject constructor(
             .putString(KEY_ID, usuario.id)
             .putString(KEY_NOMBRE, usuario.nombre)
             .putString(KEY_CORREO, usuario.correo)
+            .putString(KEY_ROL, usuario.rol.name)
             .apply()
     }
 
@@ -30,6 +32,7 @@ class SharedPrefsSessionStorage @Inject constructor(
             id = id,
             nombre = prefs.getString(KEY_NOMBRE, "").orEmpty(),
             correo = prefs.getString(KEY_CORREO, "").orEmpty(),
+            rol = RolUsuario.fromRaw(prefs.getString(KEY_ROL, null)),
         )
     }
 
@@ -43,5 +46,6 @@ class SharedPrefsSessionStorage @Inject constructor(
         const val KEY_ID = "usuario_id"
         const val KEY_NOMBRE = "usuario_nombre"
         const val KEY_CORREO = "usuario_correo"
+        const val KEY_ROL = "usuario_rol"
     }
 }

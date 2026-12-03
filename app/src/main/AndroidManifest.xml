@@ -5,6 +5,10 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 13+: permiso para mostrar notificaciones en la barra del teléfono. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Micrófono para comandos de voz ("Continuar" / "Repetir") durante la cocina guiada. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Permiso normal de manifiesto para alertar con vibración al finalizar el temporizador de cocina. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- La cámara es opcional: permite fotografiar recetas sin impedir instalar en dispositivos sin cámara. -->
     <uses-feature
@@ -15,6 +19,9 @@
     <queries>
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
         </intent>
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />

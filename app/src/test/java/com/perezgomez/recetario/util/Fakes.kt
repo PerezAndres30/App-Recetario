@@ -7,6 +7,10 @@ import com.perezgomez.recetario.core.hardware.storage.domain.AlmacenTemporalFoto
 import com.perezgomez.recetario.core.hardware.storage.domain.CapturaFotoTemporal
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEngine
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEventListener
+import com.perezgomez.recetario.core.hardware.vibracion.domain.VibradorEngine
+import com.perezgomez.recetario.core.hardware.voz.domain.ComandoVoz
+import com.perezgomez.recetario.core.hardware.voz.domain.EstadoVoz
+import com.perezgomez.recetario.core.hardware.voz.domain.ReconocedorVozEngine
 import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
@@ -337,6 +341,8 @@ class FakeAuthRepository(
         Result.success(usuario ?: Usuario("user-1", "Chef Ivan", correo))
     override suspend fun registrar(nombre: String, correo: String, password: String): Result<Usuario> =
         Result.success(Usuario("user-1", nombre, correo))
+    override suspend fun sincronizarPerfil(): Result<Usuario> =
+        usuario?.let { Result.success(it) } ?: Result.failure(IllegalStateException("Sin sesión"))
     override fun cerrarSesion() { usuario = null }
 }
 
@@ -684,4 +690,73 @@ class FakeAlmacenTemporalFotos : AlmacenTemporalFotos {
     }
 
     override fun limpiarTemporalesObsoletos(antiguedadMaximaMs: Long): Int = eliminadosPorLimpieza
+}
+
+class FakeReconocedorVozEngine(
+    disponibleInicial: Boolean = true,
+) : ReconocedorVozEngine {
+    private val _estado = MutableStateFlow(EstadoVoz(disponible = disponibleInicial))
+    override val estado: StateFlow<EstadoVoz> = _estado.asStateFlow()
+
+    private var listener: ((ComandoVoz) -> Unit)? = null
+    var liberado: Boolean = false
+        private set
+
+    override fun esDisponible(): Boolean = _estado.value.disponible
+
+    override fun setOnComandoListener(listener: ((ComandoVoz) -> Unit)?) {
+        this.listener = listener
+    }
+
+    override fun iniciarEscucha() {
+        _estado.update { it.copy(escuchando = true, error = null) }
+    }
+
+    override fun detenerEscucha() {
+        _estado.update { it.copy(escuchando = false) }
+    }
+
+    override fun registrarPermisoDenegado(permanente: Boolean) {
+        _estado.update {
+            it.copy(
+                escuchando = false,
+                permisoDenegado = true,
+                requiereAjustes = permanente,
+                error = if (permanente) "Permiso denegado permanentemente" else "Permiso rechazado",
+            )
+        }
+    }
+
+    override fun limpiarError() {
+        _estado.update { it.copy(error = null) }
+    }
+
+    override fun liberar() {
+        liberado = true
+        _estado.update { it.copy(escuchando = false) }
+    }
+
+    fun simularComando(comando: ComandoVoz) {
+        _estado.update { it.copy(escuchando = false, ultimoComando = comando) }
+        listener?.invoke(comando)
+    }
+}
+
+class FakeVibradorEngine(
+    var disponible: Boolean = true,
+) : VibradorEngine {
+    var vibracionesEmitidas: Int = 0
+        private set
+    var cancelado: Boolean = false
+        private set
+
+    override fun tieneVibrador(): Boolean = disponible
+
+    override fun vibrarAlertaTemporizador() {
+        if (disponible) vibracionesEmitidas++
+    }
+
+    override fun cancelar() {
+        cancelado = true
+    }
 }

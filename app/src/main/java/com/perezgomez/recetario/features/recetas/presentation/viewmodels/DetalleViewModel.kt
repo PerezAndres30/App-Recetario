@@ -4,6 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
+import com.perezgomez.recetario.core.hardware.vibracion.domain.VibradorEngine
+import com.perezgomez.recetario.core.hardware.voz.domain.ComandoVoz
+import com.perezgomez.recetario.core.hardware.voz.domain.ReconocedorVozEngine
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
@@ -21,9 +24,11 @@ import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarDetall
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleContenido
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleUiState
 import com.perezgomez.recetario.features.recetas.presentation.screens.FollowUiState
+import com.perezgomez.recetario.features.recetas.presentation.screens.TemporizadorUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,6 +48,8 @@ class DetalleViewModel @Inject constructor(
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
     private val recetaTtsService: RecetaTtsService,
+    private val reconocedorVozEngine: ReconocedorVozEngine,
+    private val vibradorEngine: VibradorEngine,
     private val observadorConectividad: ObservadorConectividad,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
@@ -54,6 +61,10 @@ class DetalleViewModel @Inject constructor(
             estaAutenticado = obtenerSesionActualUseCase().autenticado,
             sinConexion = !observadorConectividad.estaConectado.value,
             ttsState = recetaTtsService.estado.value,
+            vozState = reconocedorVozEngine.estado.value,
+            temporizadorState = TemporizadorUiState(
+                vibradorDisponible = vibradorEngine.tieneVibrador(),
+            ),
         ),
     )
     val uiState: StateFlow<DetalleUiState> = _uiState.asStateFlow()
@@ -61,15 +72,30 @@ class DetalleViewModel @Inject constructor(
     private var observacionJob: Job? = null
     private var followObservacionJob: Job? = null
     private var syncJob: Job? = null
+    private var temporizadorJob: Job? = null
     private var sesionObservada: String? = null
     private var cocineroObservado: String? = null
     private var sesionFollowObservada: String? = null
     private var haSolicitadoCarga: Boolean = false
 
     init {
+        reconocedorVozEngine.setOnComandoListener { comando ->
+            when (comando) {
+                ComandoVoz.CONTINUAR -> onContinuarTts()
+                ComandoVoz.REPETIR -> onRepetirTts()
+            }
+        }
         viewModelScope.launch {
             recetaTtsService.estado.collect { estadoTts ->
+                if (estadoTts.estaReproduciendo && reconocedorVozEngine.estado.value.escuchando) {
+                    reconocedorVozEngine.detenerEscucha()
+                }
                 _uiState.update { it.copy(ttsState = estadoTts) }
+            }
+        }
+        viewModelScope.launch {
+            reconocedorVozEngine.estado.collect { estadoVoz ->
+                _uiState.update { it.copy(vozState = estadoVoz) }
             }
         }
         viewModelScope.launch {
@@ -306,6 +332,88 @@ class DetalleViewModel @Inject constructor(
     /** Detiene de inmediato la locución activa (por ejemplo, al salir de la pantalla). */
     fun detenerLectura() {
         recetaTtsService.detener()
+        reconocedorVozEngine.detenerEscucha()
+    }
+
+    /** Alterna la escucha de comandos de voz ("Continuar" / "Repetir"), evitando capturar el TTS. */
+    fun onToggleEscuchaVoz() {
+        if (reconocedorVozEngine.estado.value.escuchando) {
+            reconocedorVozEngine.detenerEscucha()
+            return
+        }
+        if (_uiState.value.ttsState.estaReproduciendo) {
+            recetaTtsService.detener()
+        }
+        reconocedorVozEngine.iniciarEscucha()
+    }
+
+    fun onPermisoVozDenegado(permanente: Boolean) {
+        reconocedorVozEngine.registrarPermisoDenegado(permanente)
+    }
+
+    fun iniciarTemporizador(minutos: Int) {
+        val duracionSegundos = (minutos.coerceAtLeast(1)) * 60
+        temporizadorJob?.cancel()
+        vibradorEngine.cancelar()
+
+        _uiState.update {
+            it.copy(
+                temporizadorState = it.temporizadorState.copy(
+                    duracionTotalSegundos = duracionSegundos,
+                    segundosRestantes = duracionSegundos,
+                    corriendo = true,
+                    finalizado = false,
+                    vibradorDisponible = vibradorEngine.tieneVibrador(),
+                ),
+            )
+        }
+
+        temporizadorJob = viewModelScope.launch {
+            while (_uiState.value.temporizadorState.segundosRestantes > 0) {
+                delay(1000L)
+                val restantes = (_uiState.value.temporizadorState.segundosRestantes - 1).coerceAtLeast(0)
+                val termino = restantes == 0
+                _uiState.update {
+                    it.copy(
+                        temporizadorState = it.temporizadorState.copy(
+                            segundosRestantes = restantes,
+                            corriendo = !termino,
+                            finalizado = termino,
+                        ),
+                    )
+                }
+                if (termino) {
+                    vibradorEngine.vibrarAlertaTemporizador()
+                    _uiState.update { it.copy(mensaje = "¡Tiempo de cocina finalizado!") }
+                }
+            }
+        }
+    }
+
+    fun pausarTemporizador() {
+        temporizadorJob?.cancel()
+        _uiState.update {
+            it.copy(temporizadorState = it.temporizadorState.copy(corriendo = false))
+        }
+    }
+
+    fun reiniciarTemporizador() {
+        temporizadorJob?.cancel()
+        vibradorEngine.cancelar()
+        _uiState.update {
+            it.copy(
+                temporizadorState = TemporizadorUiState(
+                    vibradorDisponible = vibradorEngine.tieneVibrador(),
+                ),
+            )
+        }
+    }
+
+    fun descartarAlertaTemporizador() {
+        vibradorEngine.cancelar()
+        _uiState.update {
+            it.copy(temporizadorState = it.temporizadorState.copy(finalizado = false))
+        }
     }
 
     fun onEliminarClick() {
@@ -461,6 +569,10 @@ class DetalleViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        temporizadorJob?.cancel()
+        vibradorEngine.cancelar()
         recetaTtsService.detener()
+        reconocedorVozEngine.setOnComandoListener(null)
+        reconocedorVozEngine.liberar()
     }
 }

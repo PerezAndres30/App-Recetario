@@ -35,6 +35,20 @@ class AuthRepositoryImpl @Inject constructor(
             .map { dto -> guardarSesionYActualizarMigracion(dto, tokenVisitante) }
     }
 
+    override suspend fun sincronizarPerfil(): Result<Usuario> {
+        val tokenActual = session.token()
+        if (tokenActual.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("No hay sesión activa."))
+        }
+        return apiCaller
+            .call { api.obtenerPerfil() }
+            .map { dto ->
+                val usuario = dto.toDomain()
+                session.guardarSesion(tokenActual, usuario)
+                usuario
+            }
+    }
+
     override fun haySesion(): Boolean = !session.token().isNullOrBlank()
 
     override fun usuarioActual(): Usuario? = session.usuario()

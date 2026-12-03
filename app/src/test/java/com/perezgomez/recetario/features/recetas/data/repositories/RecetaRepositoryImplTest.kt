@@ -375,5 +375,8 @@ class RecetaRepositoryImplTest {
 
         override suspend fun iniciarSesion(body: LoginRequestDto, visitorToken: String?) =
             SesionDto("t", UsuarioDto("u", "Chef", body.correo))
+
+        override suspend fun obtenerPerfil() =
+            UsuarioDto("u", "Chef", "chef@test.com", "COCINERO")
     }
 }
