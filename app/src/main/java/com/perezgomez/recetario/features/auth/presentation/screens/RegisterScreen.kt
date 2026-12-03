@@ -17,17 +17,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.outlined.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.perezgomez.recetario.core.ui.components.CampoTexto
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.presentation.viewmodels.RegisterViewModel
 import com.perezgomez.recetario.ui.theme.BordeEditorial
 import com.perezgomez.recetario.ui.theme.CremaPapel
@@ -56,6 +64,8 @@ import com.perezgomez.recetario.ui.theme.RecetarioTheme
 import com.perezgomez.recetario.ui.theme.RojoCereza
 import com.perezgomez.recetario.ui.theme.RojoError
 import com.perezgomez.recetario.ui.theme.RosaErrorFondo
+import com.perezgomez.recetario.ui.theme.RosaFresa
+import com.perezgomez.recetario.ui.theme.RosaFresaSuave
 import com.perezgomez.recetario.ui.theme.TextoPrincipal
 import com.perezgomez.recetario.ui.theme.TextoSecundario
 
@@ -78,6 +88,7 @@ fun RegisterScreen(
         onCorreoChange = viewModel::onCorreoChange,
         onPasswordChange = viewModel::onPasswordChange,
         onConfirmacionChange = viewModel::onConfirmacionChange,
+        onRolSelected = viewModel::onRolSelected,
         onRegistrar = viewModel::onRegistrar,
         onVolver = onVolver,
         onContinuarComoVisitante = onContinuarComoVisitante,
@@ -91,6 +102,7 @@ fun RegisterContent(
     onCorreoChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onConfirmacionChange: (String) -> Unit,
+    onRolSelected: (RolUsuario) -> Unit = {},
     onRegistrar: () -> Unit,
     onVolver: () -> Unit,
     onContinuarComoVisitante: () -> Unit = {},
@@ -235,6 +247,44 @@ fun RegisterContent(
                             habilitado = !state.cargando,
                         )
 
+                        // Selector obligatorio de tipo de cuenta (EXPLORADOR / COCINERO)
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "TIPO DE CUENTA",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 1.1.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                                color = RojoCereza,
+                            )
+
+                            OpcionRolRegistro(
+                                titulo = "Explorador",
+                                descripcion = "Descubre recetas, guarda favoritos y sigue cocineros.",
+                                icono = Icons.Default.Explore,
+                                seleccionado = state.rolSeleccionado == RolUsuario.EXPLORADOR,
+                                habilitado = !state.cargando,
+                                onClick = { onRolSelected(RolUsuario.EXPLORADOR) },
+                            )
+
+                            OpcionRolRegistro(
+                                titulo = "Cocinero",
+                                descripcion = "Además de explorar, puede publicar y gestionar sus propias recetas.",
+                                icono = Icons.Default.Restaurant,
+                                seleccionado = state.rolSeleccionado == RolUsuario.COCINERO,
+                                habilitado = !state.cargando,
+                                onClick = { onRolSelected(RolUsuario.COCINERO) },
+                            )
+
+                            if (state.rolError != null) {
+                                Text(
+                                    text = state.rolError,
+                                    color = RojoError,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+
                         if (state.error != null) {
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -302,16 +352,93 @@ fun RegisterContent(
     }
 }
 
+@Composable
+private fun OpcionRolRegistro(
+    titulo: String,
+    descripcion: String,
+    icono: ImageVector,
+    seleccionado: Boolean,
+    habilitado: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = if (seleccionado) RosaFresaSuave else CremaPapel,
+        border = BorderStroke(
+            width = if (seleccionado) 1.5.dp else 1.dp,
+            color = if (seleccionado) RojoCereza else BordeEditorial,
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .defaultMinSize(minHeight = 60.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .selectable(
+                selected = seleccionado,
+                enabled = habilitado,
+                role = Role.RadioButton,
+                onClick = onClick,
+            ),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = if (seleccionado) Color.White else RosaFresaSuave,
+                border = BorderStroke(1.dp, if (seleccionado) RojoCereza else RosaFresa),
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icono,
+                        contentDescription = null,
+                        tint = RojoCereza,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = titulo,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = TextoPrincipal,
+                )
+                Text(
+                    text = descripcion,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = TextoSecundario,
+                )
+            }
+            Icon(
+                imageVector = if (seleccionado) Icons.Default.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (seleccionado) RojoCereza else TextoSecundario,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
 @Preview(showBackground = true, showSystemUi = true)
 @Composable
 private fun RegisterScreenPreview() {
     RecetarioTheme {
         RegisterContent(
-            state = RegisterUiState(nombre = "Sofía", correo = "sofia@cocina.mx"),
+            state = RegisterUiState(
+                nombre = "Sofía",
+                correo = "sofia@cocina.mx",
+                rolSeleccionado = RolUsuario.COCINERO,
+            ),
             onNombreChange = {},
             onCorreoChange = {},
             onPasswordChange = {},
             onConfirmacionChange = {},
+            onRolSelected = {},
             onRegistrar = {},
             onVolver = {},
         )

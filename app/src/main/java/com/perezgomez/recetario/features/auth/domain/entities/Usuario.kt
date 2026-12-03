@@ -22,10 +22,19 @@ enum class RolUsuario {
         get() = this == COCINERO || this == EXPLORADOR
 
     companion object {
+        /**
+         * Mapea el rol recibido desde el servidor o almacenamiento local:
+         * - `null` o vacío: conserva [COCINERO] por compatibilidad con sesiones previas al campo `rol`.
+         * - `"COCINERO"`: [COCINERO].
+         * - `"EXPLORADOR"` o cualquier valor desconocido/legacy de solo lectura: [EXPLORADOR]
+         *   (principio de menor privilegio, evitando conceder permisos de gestión indebidos).
+         */
         fun fromRaw(raw: String?): RolUsuario {
-            return when (raw?.trim()?.uppercase()) {
-                "EXPLORADOR", "LECTOR", "USER", "USUARIO", "VISITANTE" -> EXPLORADOR
-                else -> COCINERO
+            val normalizado = raw?.trim()?.uppercase()
+            return when {
+                normalizado.isNullOrEmpty() -> COCINERO
+                normalizado == "COCINERO" -> COCINERO
+                else -> EXPLORADOR
             }
         }
     }
