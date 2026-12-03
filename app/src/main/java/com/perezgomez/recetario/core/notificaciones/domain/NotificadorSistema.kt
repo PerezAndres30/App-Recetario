@@ -12,6 +12,9 @@ data class LikeNuevo(
 
 /** Muestra avisos en la barra de notificaciones del teléfono (fuera de la app). */
 interface NotificadorSistema {
+    fun inicializarCanales() = Unit
     fun avisarLikes(nuevos: List<LikeNuevo>)
     fun avisarRecomendacion(receta: Receta)
+    fun avisarNuevaReceta(recetaId: String?, titulo: String, cuerpo: String)
+    fun avisarPushLike(recetaId: String?, titulo: String, cuerpo: String)
 }
