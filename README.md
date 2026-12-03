@@ -14,6 +14,7 @@ Aplicación Android nativa construida con **Kotlin**, **Jetpack Compose (Materia
 - **Hardware del dispositivo:**
   - **Cámara y galería:** `ActivityResultContracts.TakePicture()` (vía `FileProvider` y `AlmacenTemporalFotos`) y `PickVisualMedia()` + compresión JPEG/EXIF con reciclaje de `Bitmap`.
   - **Bocina (Text-to-Speech):** `android.speech.tts.TextToSpeech` encapsulado detrás de `TtsEngine` (`AndroidTtsEngine`) y `RecetaTtsService`.
+  - **Micrófono y Vibración (Unidad 4 — integrado en `15a3e18`):** `AndroidSpeechRecognizerEngine` (`ReconocedorVozEngine`) para comandos de voz en el detalle y temporizador de cocina con `AndroidVibradorEngine` (`VibradorEngine`).
   - **Almacenamiento local:** Room SQLite + gestión segura de archivos temporales de captura con limpieza automática al cancelar, procesar o iniciar la aplicación.
 - **Trabajo en segundo plano:** WorkManager (notificaciones locales periódicas de recomendaciones y actividad de likes).
 - **Gestión de versiones:** Gradle 8.9, KSP y Version Catalog (`gradle/libs.versions.toml`).
@@ -67,9 +68,10 @@ Configurada en `app/build.gradle.kts` (`BuildConfig.API_BASE_URL`):
 https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/
 ```
 
-Rutas consumidas actualmente contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma Cloudinary):
-- Autenticación: `POST /register`, `POST /login` (`Authorization: Bearer <jwt>` y token anónimo de visitante para migración de likes).
-- Recetas y social: `GET /recetas`, `GET /recetas/mias`, `GET /recetas/{id}`, `POST /recetas`, `PUT /recetas/{id}`, `DELETE /recetas/{id}`, `POST /recetas/{id}/imagen/firma`, `POST/DELETE /recetas/{id}/like`, `GET /favoritos`, `POST/DELETE /favoritos/{id}`.
+Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma Cloudinary):
+- Autenticación y perfil: `POST /register`, `POST /login`, `GET /users/me` (`Authorization: Bearer <jwt>` y token anónimo de visitante para migración de likes).
+- Recetas y social: `GET /recetas`, `GET /recetas/mias`, `GET /recetas/{id}`, `POST /recetas`, `PUT /recetas/{id}`, `DELETE /recetas/{id}`, `POST /recetas/{id}/imagen-firma`, `POST/DELETE /recetas/{id}/like`, `GET /favoritos`, `POST/DELETE /favoritos/{id}`.
+- Contacto: `POST /contact` (`ContactoApiService` + `RemoteContactoRepository`, envía `{ nombre, correo, asunto, mensaje }`).
 - Manejo de errores HTTP en `ApiCaller`:
   - **`401 Unauthorized` (`UnauthorizedException`):** invalida la sesión local expirada y redirige a inicio de sesión en pantallas protegidas y acciones autenticadas.
   - **`403 Forbidden` (`ForbiddenException`):** informa la falta de permisos sobre el recurso **sin cerrar** la sesión activa del usuario.
@@ -94,17 +96,25 @@ Rutas consumidas actualmente contra `recetario-api` (API Gateway + Lambda + Dyna
 
 ---
 
-## Integraciones Pendientes con el Backend
+## Integraciones de Contratos y Bloqueos Pendientes del Backend
 
-> **Aviso importante:** Las siguientes dos funcionalidades cuentan con arquitectura, validaciones e interfaz preparadas en Android, pero **NO están terminadas de extremo a extremo** mientras no se conecten a los contratos oficiales del backend.
+> **Aviso importante:** Tras auditar las ramas del backend (`Api_Recetario`: `main` `75085e9` y `feature/u4-api-roles-contacto-fcm` `f00da4b`) y probar el despliegue en AWS (`https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/`), el estado real es:
 
-1. **Seguimiento de cocineros (`features/follow/`) — Pendiente de API real:**
-   - **Estado actual:** contrato de dominio (`FollowRepository`), casos de uso reactivos con `Flow` e integración visual en `DetalleScreen`. Utiliza temporalmente `SimulatedFollowRepository` **bloqueado en compilaciones de producción** (`BuildConfig.DEBUG`) y etiquetado explícitamente como simulación local. En respuestas reales del backend actual (`RecetaDto`), `autorId` es `null` y el botón de seguimiento permanece oculto para evitar operaciones ficticias.
-   - **Pendiente del backend:** exponer `autorId` y `autorNombre` (y opcionalmente `siguiendoAutor`) en las respuestas de recetas, y publicar los endpoints oficiales para seguir, dejar de seguir y consultar seguidos. Al recibirlos, se implementará `RemoteFollowRepository` + tabla confirmada en Room sustituyendo únicamente el binding en `FollowModule.kt`.
+1. **Perfil y Roles (`GET /users/me`) — Integrado en Android, pendiente de redespliegue en AWS:**
+   - **Android:** integrado en `AuthApiService.obtenerPerfil()`, `AuthRepositoryImpl.sincronizarPerfil()`, `SincronizarPerfilUseCase`, `RolUsuario` (`COCINERO` / `EXPLORADOR`) y `UsuarioDto` tolerante a `nombre`/`correo` nulos.
+   - **Bloqueo AWS:** `GET /users/me` respondió `404 Not Found` en el despliegue actual de AWS (requiere `sam build && sam deploy` de la rama definitiva del backend).
 
-2. **Pantalla Contáctame (`features/contacto/`) — Pendiente de API real y datos oficiales:**
-   - **Estado actual:** pantalla accesible para **Visitante** y **Cocinero**, formulario provisional (`nombre`, `correo`, `asunto`, `mensaje`) con validaciones en dominio y ViewModel, y construcción de Android Intents para correo (`mailto:`), teléfono (`ACTION_DIAL` `tel:`) y WhatsApp (`https://wa.me/...`). Utiliza `PendingRemoteContactoRepository`, que **no simula envíos exitosos** en producción ni inventa direcciones/teléfonos oficiales.
-   - **Pendiente del backend y equipo:** definir el endpoint oficial del formulario de contacto y confirmar los datos oficiales de soporte (correo, teléfono y WhatsApp) para sustituir `PendingRemoteContactoRepository` en `ContactoModule.kt`.
+2. **Pantalla Contáctame (`POST /contact`) — Integrado en Android, pendiente de redespliegue en AWS y datos de canales directos:**
+   - **Android:** conectada a `POST /contact` mediante `ContactoApiService`, `ContactoRequestDto(nombre, correo, asunto, mensaje)`, `ContactoResponseDto(ok, id, mensaje)` y `RemoteContactoRepository` vinculado en `ContactoModule.kt`. Accesible para Visitante y Cocinero, con Intents listos para correo (`mailto:`), teléfono (`ACTION_DIAL` `tel:`) y WhatsApp (`https://wa.me/...`).
+   - **Bloqueos backend/despliegue:**
+     - `POST /contact` respondió `404 Not Found` en AWS (pendiente de redespliegue).
+     - Existen dos contratos divergentes entre ramas del backend: `main` (`75085e9`) exige `asunto` y responde `{ ok, id, mensaje }`, mientras `feature/u4-api-roles-contacto-fcm` (`f00da4b`, cuyo README fue actualizado) omite `asunto` y responde `{ id, mensaje }`. Android envía `asunto` y tolera ambas respuestas.
+     - No existen aún datos oficiales de soporte (`correoSoporte`, `telefonoSoporte`, `whatsappSoporte`), por lo que permanecen en `null` sin inventar información.
+
+3. **Seguimiento de cocineros (`features/follow/`) — Pendiente de implementación en el backend (NO existe en ninguna rama de `Api_Recetario`):**
+   - **Estado actual:** ni `main` (`75085e9`) ni `feature/u4-api-roles-contacto-fcm` (`f00da4b`) definen rutas de Follow ni exponen `autorId`/`autorNombre` en `aRespuesta` de `/recetas`.
+   - **Protección en Android:** `SimulatedFollowRepository` permanece bloqueado en producción (`BuildConfig.DEBUG`) y `RecetaDto` no inventa campos; el botón de seguimiento permanece oculto en producción hasta recibir los contratos oficiales (incluyendo soporte para Visitante vía `X-Visitor-Token` y Cocinero vía `Bearer` JWT).
+   - **Estado de despliegue general AWS:** en la verificación en vivo, `/recetas` y `/visitante/sesion` devolvieron `500 Internal Server Error` desde API Gateway, por lo que las pruebas E2E reales contra AWS requieren reactivar/redesplegar el stack del backend.
 
 ---
 
