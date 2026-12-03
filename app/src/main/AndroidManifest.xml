@@ -2,8 +2,43 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 13+: permiso para mostrar notificaciones en la barra del teléfono. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Micrófono para comandos de voz ("Continuar" / "Repetir") durante la cocina guiada. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Permiso normal de manifiesto para alertar con vibración al finalizar el temporizador de cocina. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- La cámara es opcional: permite fotografiar recetas sin impedir instalar en dispositivos sin cámara. -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <!-- Visibilidad explícita de servicios e intents del sistema en Android 11+ (TTS, cámara y canales de contacto). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mailto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
 
     <application
         android:name=".RecetarioApp"

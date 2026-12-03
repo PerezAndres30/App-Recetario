@@ -1,5 +1,13 @@
 package com.perezgomez.recetario.features.recetas.presentation.screens
 
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -24,14 +32,22 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -58,7 +74,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import com.perezgomez.recetario.core.hardware.voz.domain.EstadoVoz
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -87,6 +107,7 @@ import com.perezgomez.recetario.ui.theme.CremaVainilla
 import com.perezgomez.recetario.ui.theme.RecetarioTheme
 import com.perezgomez.recetario.ui.theme.RojoCereza
 import com.perezgomez.recetario.ui.theme.RojoCerezaOscuro
+import com.perezgomez.recetario.ui.theme.RojoError
 import com.perezgomez.recetario.ui.theme.RosaFresa
 import com.perezgomez.recetario.ui.theme.RosaFresaSuave
 import com.perezgomez.recetario.ui.theme.TextoPrincipal
@@ -101,18 +122,56 @@ fun DetalleScreen(
     onVolver: () -> Unit,
     onEditar: (String) -> Unit,
     onEliminada: () -> Unit,
+    onSesionExpirada: () -> Unit = {},
     estaAutenticado: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+
+    val permisoMicrofonoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { concedido ->
+        if (concedido) {
+            viewModel.onToggleEscuchaVoz()
+        } else {
+            val activity = context as? Activity
+            val permanente = activity != null &&
+                !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.RECORD_AUDIO)
+            viewModel.onPermisoVozDenegado(permanente)
+        }
+    }
+
+    val solicitarOAlternarVoz: () -> Unit = {
+        val tienePermiso = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (tienePermiso) {
+            viewModel.onToggleEscuchaVoz()
+        } else {
+            permisoMicrofonoLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val abrirAjustesApp: () -> Unit = {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(intent)
+    }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.cargar() }
 
     // Detener la locución al salir de la pantalla o enviarla a segundo plano
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.detenerLectura() }
     DisposableEffect(Unit) {
-        onDispose { viewModel.detenerLectura() }
+        onDispose {
+            viewModel.detenerLectura()
+            viewModel.pausarTemporizador()
+        }
     }
 
     LaunchedEffect(state.mensaje) {
@@ -133,6 +192,10 @@ fun DetalleScreen(
         if (state.eliminada) onEliminada()
     }
 
+    LaunchedEffect(state.sesionExpirada) {
+        if (state.sesionExpirada) onSesionExpirada()
+    }
+
     DetalleContent(
         state = state,
         snackbarHostState = snackbarHostState,
@@ -143,9 +206,16 @@ fun DetalleScreen(
         onReproducirTts = viewModel::onReproducirTts,
         onContinuarTts = viewModel::onContinuarTts,
         onRepetirTts = viewModel::onRepetirTts,
+        onToggleEscuchaVoz = solicitarOAlternarVoz,
+        onAbrirAjustesVoz = abrirAjustesApp,
+        onIniciarTemporizador = viewModel::iniciarTemporizador,
+        onPausarTemporizador = viewModel::pausarTemporizador,
+        onReiniciarTemporizador = viewModel::reiniciarTemporizador,
+        onDescartarAlertaTemporizador = viewModel::descartarAlertaTemporizador,
         estaAutenticado = state.estaAutenticado,
         onLikeClick = viewModel::onToggleLike,
         onFavoritoClick = viewModel::onToggleFavorito,
+        onToggleSeguir = viewModel::onToggleSeguir,
     )
 
     val receta = (state.contenido as? DetalleContenido.Listo)?.receta
@@ -171,12 +241,19 @@ fun DetalleContent(
     onReproducirTts: () -> Unit,
     onContinuarTts: () -> Unit,
     onRepetirTts: () -> Unit,
+    onToggleEscuchaVoz: () -> Unit = {},
+    onAbrirAjustesVoz: () -> Unit = {},
+    onIniciarTemporizador: (Int) -> Unit = {},
+    onPausarTemporizador: () -> Unit = {},
+    onReiniciarTemporizador: () -> Unit = {},
+    onDescartarAlertaTemporizador: () -> Unit = {},
     estaAutenticado: Boolean = false,
     likesCount: Int? = null,
     leDiLike: Boolean? = null,
     esFavorito: Boolean? = null,
     onLikeClick: () -> Unit = {},
     onFavoritoClick: () -> Unit = {},
+    onToggleSeguir: () -> Unit = {},
 ) {
     val receta = (state.contenido as? DetalleContenido.Listo)?.receta
 
@@ -250,15 +327,25 @@ fun DetalleContent(
             is DetalleContenido.Listo -> DetalleCuerpo(
                 receta = contenido.receta,
                 ttsState = state.ttsState,
+                vozState = state.vozState,
+                temporizadorState = state.temporizadorState,
+                followState = state.followState,
                 estaAutenticado = estaAutenticado,
                 likesCount = likesCount ?: contenido.receta.likesCount,
                 leDiLike = leDiLike ?: contenido.receta.leDiLike,
                 esFavorito = esFavorito ?: contenido.receta.esFavorito,
                 onLikeClick = onLikeClick,
                 onFavoritoClick = onFavoritoClick,
+                onToggleSeguir = onToggleSeguir,
                 onReproducirTts = onReproducirTts,
                 onContinuarTts = onContinuarTts,
                 onRepetirTts = onRepetirTts,
+                onToggleEscuchaVoz = onToggleEscuchaVoz,
+                onAbrirAjustesVoz = onAbrirAjustesVoz,
+                onIniciarTemporizador = onIniciarTemporizador,
+                onPausarTemporizador = onPausarTemporizador,
+                onReiniciarTemporizador = onReiniciarTemporizador,
+                onDescartarAlertaTemporizador = onDescartarAlertaTemporizador,
                 modifier = Modifier.padding(padding),
             )
         }
@@ -269,15 +356,25 @@ fun DetalleContent(
 private fun DetalleCuerpo(
     receta: Receta,
     ttsState: EstadoLectura,
+    vozState: EstadoVoz,
+    temporizadorState: TemporizadorUiState,
+    followState: FollowUiState,
     estaAutenticado: Boolean,
     likesCount: Int,
     leDiLike: Boolean,
     esFavorito: Boolean,
     onLikeClick: () -> Unit,
     onFavoritoClick: () -> Unit,
+    onToggleSeguir: () -> Unit,
     onReproducirTts: () -> Unit,
     onContinuarTts: () -> Unit,
     onRepetirTts: () -> Unit,
+    onToggleEscuchaVoz: () -> Unit,
+    onAbrirAjustesVoz: () -> Unit,
+    onIniciarTemporizador: (Int) -> Unit,
+    onPausarTemporizador: () -> Unit,
+    onReiniciarTemporizador: () -> Unit,
+    onDescartarAlertaTemporizador: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -334,6 +431,13 @@ private fun DetalleCuerpo(
                 )
             }
 
+            if (followState.mostrarSeccionAutor) {
+                SeccionAutorYSeguimiento(
+                    followState = followState,
+                    onToggleSeguir = onToggleSeguir,
+                )
+            }
+
             // Metadatos reales + acciones sociales
             Row(
                 modifier = Modifier
@@ -375,12 +479,25 @@ private fun DetalleCuerpo(
 
         SeparadorOndulado(color = RosaFresa)
 
-        // Bloque editorial de lectura asistida por voz
+        // Bloque editorial de lectura asistida por voz + comandos por micrófono
         SeccionLecturaVoz(
             ttsState = ttsState,
+            vozState = vozState,
             onReproducir = onReproducirTts,
             onContinuar = onContinuarTts,
             onRepetir = onRepetirTts,
+            onToggleEscuchaVoz = onToggleEscuchaVoz,
+            onAbrirAjustesVoz = onAbrirAjustesVoz,
+        )
+
+        // Temporizador de cocina con alerta por vibración
+        SeccionTemporizadorCocina(
+            tiempoRecetaMinutos = receta.tiempoMinutos,
+            temporizadorState = temporizadorState,
+            onIniciar = onIniciarTemporizador,
+            onPausar = onPausarTemporizador,
+            onReiniciar = onReiniciarTemporizador,
+            onDescartarAlerta = onDescartarAlertaTemporizador,
         )
 
         // Ingredientes estilo página impresa
@@ -555,9 +672,12 @@ private fun ChipDatoCulinario(
 @Composable
 private fun SeccionLecturaVoz(
     ttsState: EstadoLectura,
+    vozState: EstadoVoz,
     onReproducir: () -> Unit,
     onContinuar: () -> Unit,
     onRepetir: () -> Unit,
+    onToggleEscuchaVoz: () -> Unit,
+    onAbrirAjustesVoz: () -> Unit,
 ) {
     val etiquetaEstado = when (ttsState.etapa) {
         EtapaLectura.INACTIVO -> "Lista"
@@ -749,6 +869,184 @@ private fun SeccionLecturaVoz(
                     }
                 }
             }
+
+            // Control por voz (SpeechRecognizer) con protección contra eco TTS y acceso a Ajustes
+            HorizontalDivider(color = BordeEditorial)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = if (vozState.escuchando) "Escuchando comando..." else "Comandos de voz",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TextoPrincipal,
+                    )
+                    Text(
+                        text = "Di \"Continuar\" o \"Repetir\"",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onToggleEscuchaVoz,
+                    enabled = vozState.disponible && (ttsState.puedeContinuar || ttsState.puedeRepetir),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(
+                        imageVector = if (vozState.escuchando) Icons.Default.MicOff else Icons.Default.Mic,
+                        contentDescription = if (vozState.escuchando) "Detener micrófono" else "Activar micrófono",
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (vozState.escuchando) "Detener" else "Hablar")
+                }
+            }
+            if (vozState.error != null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = vozState.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        if (vozState.requiereAjustes) {
+                            OutlinedButton(onClick = onAbrirAjustesVoz) {
+                                Text("Abrir Ajustes")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeccionTemporizadorCocina(
+    tiempoRecetaMinutos: Int,
+    temporizadorState: TemporizadorUiState,
+    onIniciar: (Int) -> Unit,
+    onPausar: () -> Unit,
+    onReiniciar: () -> Unit,
+    onDescartarAlerta: () -> Unit,
+) {
+    val minutos = temporizadorState.segundosRestantes / 60
+    val segundos = temporizadorState.segundosRestantes % 60
+    val tiempoFormateado = String.format("%02d:%02d", minutos, segundos)
+
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = if (temporizadorState.finalizado) AmarilloSuave else CremaPapel,
+        border = BorderStroke(1.dp, if (temporizadorState.finalizado) RojoCereza else BordeEditorial),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Timer,
+                        contentDescription = null,
+                        tint = RojoCereza,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = "TEMPORIZADOR DE COCINA",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 1.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = RojoCereza,
+                    )
+                }
+                Text(
+                    text = tiempoFormateado,
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = RojoCerezaOscuro,
+                )
+            }
+
+            if (temporizadorState.finalizado) {
+                Text(
+                    text = "¡Tiempo finalizado! Revisa tu preparación.",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = RojoCerezaOscuro,
+                )
+                Button(onClick = onDescartarAlerta, modifier = Modifier.fillMaxWidth()) {
+                    Text("Aceptar alerta")
+                }
+            } else {
+                val opciones = buildList {
+                    if (tiempoRecetaMinutos > 0) add(tiempoRecetaMinutos)
+                    listOf(1, 5, 10).forEach { if (it !in this) add(it) }
+                }.take(3)
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    opciones.forEach { mins ->
+                        OutlinedButton(
+                            onClick = { onIniciar(mins) },
+                            modifier = Modifier.weight(1f),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
+                        ) {
+                            Text("${mins} min")
+                        }
+                    }
+                }
+
+                if (temporizadorState.duracionTotalSegundos > 0) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        if (temporizadorState.corriendo) {
+                            Button(
+                                onClick = onPausar,
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Pausar")
+                            }
+                        } else {
+                            Button(
+                                onClick = { onIniciar((temporizadorState.segundosRestantes / 60).coerceAtLeast(1)) },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Reanudar")
+                            }
+                        }
+                        OutlinedButton(
+                            onClick = onReiniciar,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Reiniciar")
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -806,6 +1104,169 @@ private fun BotonTtsSecundario(
             icono = icono,
             texto = texto,
         )
+    }
+}
+
+@Composable
+private fun SeccionAutorYSeguimiento(
+    followState: FollowUiState,
+    onToggleSeguir: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val etiquetaAutor = followState.nombreAutor?.takeIf { it.isNotBlank() } ?: "Cocinero de la comunidad"
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = CremaPapel,
+        border = BorderStroke(1.dp, BordeEditorial),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(RosaFresaSuave),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Person,
+                            contentDescription = null,
+                            tint = RojoCereza,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            text = "COCINERO",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                letterSpacing = 1.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = TextoSecundario,
+                        )
+                        Text(
+                            text = etiquetaAutor,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = TextoPrincipal,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                if (followState.puedeSeguir) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    BotonSeguirCocinero(
+                        siguiendo = followState.siguiendo,
+                        cargando = followState.cargando,
+                        onClick = onToggleSeguir,
+                    )
+                }
+            }
+
+            if (!followState.error.isNullOrBlank()) {
+                Text(
+                    text = followState.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RojoError,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BotonSeguirCocinero(
+    siguiendo: Boolean,
+    cargando: Boolean,
+    onClick: () -> Unit,
+) {
+    if (siguiendo) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = !cargando,
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, RojoCereza),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = RosaFresaSuave,
+                contentColor = RojoCereza,
+                disabledContainerColor = RosaFresaSuave.copy(alpha = 0.6f),
+                disabledContentColor = RojoCereza.copy(alpha = 0.7f),
+            ),
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+            if (cargando) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = RojoCereza,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Siguiendo",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    } else {
+        Button(
+            onClick = onClick,
+            enabled = !cargando,
+            shape = RoundedCornerShape(50),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = RojoCereza,
+                contentColor = Color.White,
+                disabledContainerColor = RojoCereza.copy(alpha = 0.6f),
+                disabledContentColor = Color.White.copy(alpha = 0.85f),
+            ),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+        ) {
+            if (cargando) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = Color.White,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Default.PersonAdd,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = "Seguir",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
     }
 }
 

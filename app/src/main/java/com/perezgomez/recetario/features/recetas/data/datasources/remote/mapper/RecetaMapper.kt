@@ -28,6 +28,7 @@ fun RecetaDto.toDomain() = Receta(
     pasos = pasos,
     favorita = favorita,
     creadaEn = creadaEn,
+    actualizadaEn = actualizadaEn,
     esPropia = esPropia,
     imagenUrl = imagenUrl,
     imagenPublicId = imagenPublicId,

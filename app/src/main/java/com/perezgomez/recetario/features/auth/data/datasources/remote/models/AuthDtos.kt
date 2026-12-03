@@ -20,6 +20,7 @@ data class UsuarioDto(
     val id: String,
     val nombre: String = "",
     val correo: String = "",
+    val rol: String = "COCINERO",
 )
 
 @Serializable

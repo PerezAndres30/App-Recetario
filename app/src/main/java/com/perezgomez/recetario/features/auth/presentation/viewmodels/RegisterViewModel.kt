@@ -3,7 +3,7 @@ package com.perezgomez.recetario.features.auth.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.validation.Validadores
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
+import com.perezgomez.recetario.features.auth.domain.usecases.RegistrarUsuarioUseCase
 import com.perezgomez.recetario.features.auth.presentation.screens.RegisterUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class RegisterViewModel @Inject constructor(
-    private val authRepository: AuthRepository,
+    private val registrarUsuarioUseCase: RegistrarUsuarioUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(RegisterUiState())
@@ -57,7 +57,7 @@ class RegisterViewModel @Inject constructor(
 
         _uiState.update { it.copy(cargando = true, error = null) }
         viewModelScope.launch {
-            authRepository.registrar(actual.nombre.trim(), actual.correo.trim(), actual.password)
+            registrarUsuarioUseCase(actual.nombre.trim(), actual.correo.trim(), actual.password)
                 .onSuccess { _uiState.update { it.copy(cargando = false, registrado = true) } }
                 .onFailure { e -> _uiState.update { it.copy(cargando = false, error = e.message) } }
         }

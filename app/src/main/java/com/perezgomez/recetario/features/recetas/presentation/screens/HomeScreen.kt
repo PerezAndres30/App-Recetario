@@ -23,9 +23,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -91,6 +92,7 @@ fun HomeScreen(
     onIrAExplorar: () -> Unit = {},
     onIrAMisRecetas: () -> Unit = {},
     onIrAFavoritos: () -> Unit = {},
+    onIrAContacto: () -> Unit = {},
     onIniciarSesion: () -> Unit = {},
     onSesionCerrada: () -> Unit = {},
 ) {
@@ -139,6 +141,7 @@ fun HomeScreen(
         onIrAExplorar = onIrAExplorar,
         onIrAMisRecetas = onIrAMisRecetas,
         onIrAFavoritos = onIrAFavoritos,
+        onIrAContacto = onIrAContacto,
         onIniciarSesion = onIniciarSesion,
         onCerrarSesion = viewModel::onCerrarSesion,
         onLikeClick = viewModel::onToggleLike,
@@ -167,6 +170,7 @@ fun HomeContent(
     onIrAExplorar: () -> Unit,
     onIrAMisRecetas: () -> Unit,
     onIrAFavoritos: () -> Unit = {},
+    onIrAContacto: () -> Unit = {},
     onIniciarSesion: () -> Unit,
     onCerrarSesion: () -> Unit,
     likesPorReceta: Map<String, Pair<Int, Boolean>> = emptyMap(),
@@ -217,6 +221,17 @@ fun HomeContent(
                         }
                     }
 
+                    IconButton(
+                        onClick = onIrAContacto,
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.Email,
+                            contentDescription = "Contáctame",
+                            tint = TextoPrincipal,
+                        )
+                    }
+
                     if (!state.estaAutenticado) {
                         Surface(
                             onClick = onIniciarSesion,
@@ -227,7 +242,7 @@ fun HomeContent(
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.Login,
@@ -433,7 +448,7 @@ private fun EstadoVacioEditorial(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
-                        imageVector = Icons.Default.MenuBook,
+                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
                         contentDescription = null,
                         tint = RojoCereza,
                         modifier = Modifier.size(32.dp),

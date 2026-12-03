@@ -1,5 +1,7 @@
 package com.perezgomez.recetario.features.recetas.presentation.screens
 
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -57,14 +59,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.perezgomez.recetario.core.ui.components.CampoTexto
 import com.perezgomez.recetario.core.ui.components.PantallaCargando
@@ -82,33 +82,35 @@ import com.perezgomez.recetario.ui.theme.RosaFresa
 import com.perezgomez.recetario.ui.theme.RosaFresaSuave
 import com.perezgomez.recetario.ui.theme.TextoPrincipal
 import com.perezgomez.recetario.ui.theme.TextoSecundario
-import java.io.File
-import java.util.UUID
 
 @Composable
 fun FormScreen(
     viewModel: FormViewModel,
     onVolver: () -> Unit,
     onGuardado: (String) -> Unit,
+    onSesionExpirada: () -> Unit = onVolver,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
 
-    // Cámara: escribe en un archivo de la caché de la app (vía FileProvider); no pide permiso de cámara.
+    // Cámara: el archivo temporal y su URI segura (FileProvider) se gestionan en dominio/data.
     var uriCamara by rememberSaveable { mutableStateOf<String?>(null) }
     val camara = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { tomada ->
         val uri = uriCamara
         uriCamara = null
-        if (tomada && uri != null) viewModel.onFotoElegida(uri)
+        viewModel.onResultadoCapturaCamara(tomada = tomada, uriCaptura = uri)
     }
-    // Galería: selector de fotos del sistema; tampoco requiere permisos.
+    // Galería: selector de fotos del sistema (Photo Picker); no requiere permisos de almacenamiento.
     val galeria = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.onFotoElegida(uri.toString())
     }
 
     LaunchedEffect(state.guardado) {
         if (state.guardado) onGuardado(state.mensajeExito)
+    }
+
+    LaunchedEffect(state.sesionExpirada) {
+        if (state.sesionExpirada) onSesionExpirada()
     }
 
     FormContent(
@@ -128,21 +130,31 @@ fun FormScreen(
         onQuitarPaso = viewModel::onQuitarPaso,
         onGuardar = viewModel::onGuardar,
         onTomarFoto = {
-            try {
-                val carpeta = File(context.cacheDir, "fotos").apply { mkdirs() }
-                val archivo = File(carpeta, "camara-${UUID.randomUUID()}.jpg")
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", archivo)
-                uriCamara = uri.toString()
-                camara.launch(uri)
-            } catch (e: Exception) {
-                uriCamara = null
-                viewModel.onFotoError("No se pudo abrir la cámara en este dispositivo.")
+            val uriTexto = viewModel.onSolicitarCapturaCamara()
+            if (uriTexto != null) {
+                try {
+                    uriCamara = uriTexto
+                    camara.launch(Uri.parse(uriTexto))
+                } catch (_: ActivityNotFoundException) {
+                    uriCamara = null
+                    viewModel.onFalloAbrirCamara("No se encontró una aplicación de cámara disponible en este dispositivo.")
+                } catch (_: SecurityException) {
+                    uriCamara = null
+                    viewModel.onFalloAbrirCamara("No se cuenta con permisos para acceder a la cámara en este dispositivo.")
+                } catch (_: Exception) {
+                    uriCamara = null
+                    viewModel.onFalloAbrirCamara("No se pudo abrir la cámara en este dispositivo.")
+                }
             }
         },
         onElegirDeGaleria = {
             try {
                 galeria.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            } catch (e: Exception) {
+            } catch (_: ActivityNotFoundException) {
+                viewModel.onFotoError("No se encontró una aplicación de galería disponible en este dispositivo.")
+            } catch (_: SecurityException) {
+                viewModel.onFotoError("No se cuenta con permisos para acceder a las fotografías del dispositivo.")
+            } catch (_: Exception) {
                 viewModel.onFotoError("No se pudo abrir la galería en este dispositivo.")
             }
         },

@@ -3,7 +3,7 @@ package com.perezgomez.recetario.features.auth.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.validation.Validadores
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
+import com.perezgomez.recetario.features.auth.domain.usecases.IniciarSesionUseCase
 import com.perezgomez.recetario.features.auth.presentation.screens.LoginUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -15,7 +15,7 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
-    private val authRepository: AuthRepository,
+    private val iniciarSesionUseCase: IniciarSesionUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LoginUiState())
@@ -40,7 +40,7 @@ class LoginViewModel @Inject constructor(
 
         _uiState.update { it.copy(cargando = true, error = null) }
         viewModelScope.launch {
-            authRepository.iniciarSesion(actual.correo.trim(), actual.password)
+            iniciarSesionUseCase(actual.correo.trim(), actual.password)
                 .onSuccess { _uiState.update { it.copy(cargando = false, autenticado = true) } }
                 .onFailure { e -> _uiState.update { it.copy(cargando = false, error = e.message) } }
         }

@@ -1,11 +1,15 @@
 package com.perezgomez.recetario.features.recetas.presentation.screens
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class IngredienteForm(
     val nombre: String = "",
     val cantidad: String = "",
     val unidad: String = "",
 )
 
+@Immutable
 data class FormErrores(
     val titulo: String? = null,
     val descripcion: String? = null,
@@ -21,6 +25,7 @@ data class FormErrores(
 /** Lo que se muestra en la vista previa: la foto nueva si hay, si no la que ya tenía. */
 val FormUiState.vistaPreviaImagen: String? get() = imagenLocal ?: imagenUrlActual
 
+@Immutable
 data class FormUiState(
     val esEdicion: Boolean = false,
     val cargando: Boolean = false,
@@ -40,5 +45,6 @@ data class FormUiState(
     val errores: FormErrores = FormErrores(),
     val error: String? = null,
     val guardado: Boolean = false,
+    val sesionExpirada: Boolean = false,
     val mensajeExito: String = "",
 )

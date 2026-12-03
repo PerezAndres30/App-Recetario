@@ -3,15 +3,27 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.SavedStateHandle
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.tts.EtapaLectura
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.EliminarRecetaPropiaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarDetalleRecetaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarDetalleRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleContenido
 import com.perezgomez.recetario.util.FakeAuthRepository
+import com.perezgomez.recetario.util.FakeFollowRepository
+import com.perezgomez.recetario.util.FakeObservadorConectividad
 import com.perezgomez.recetario.util.FakeRecetaRepository
 import com.perezgomez.recetario.util.FakeRecetaTtsService
+import com.perezgomez.recetario.util.FakeReconocedorVozEngine
+import com.perezgomez.recetario.util.FakeVibradorEngine
 import com.perezgomez.recetario.util.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runTest
@@ -30,7 +42,11 @@ class DetalleViewModelTest {
 
     private lateinit var recetaRepository: FakeRecetaRepository
     private lateinit var authRepository: FakeAuthRepository
+    private lateinit var followRepository: FakeFollowRepository
     private lateinit var fakeTtsService: FakeRecetaTtsService
+    private lateinit var fakeVozEngine: FakeReconocedorVozEngine
+    private lateinit var fakeVibradorEngine: FakeVibradorEngine
+    private lateinit var conectividad: FakeObservadorConectividad
 
     private val recetaGlobal = Receta(
         id = "receta-global-100",
@@ -41,6 +57,8 @@ class DetalleViewModelTest {
         porciones = 6,
         ingredientes = listOf(Ingrediente("Pollo", "1", "kg")),
         pasos = listOf("Cocer el pollo", "Preparar la pasta de mole"),
+        autorId = "chef-sofia",
+        autorNombre = "Chef Sofía",
     )
 
     private val recetaPropia = Receta(
@@ -53,13 +71,19 @@ class DetalleViewModelTest {
         ingredientes = emptyList(),
         pasos = emptyList(),
         esPropia = true,
+        autorId = "user-1",
+        autorNombre = "Chef Ivan",
     )
 
     @Before
     fun setUp() {
         recetaRepository = FakeRecetaRepository()
         authRepository = FakeAuthRepository(Usuario("user-1", "Chef Ivan", "ivan@test.com"))
+        followRepository = FakeFollowRepository()
         fakeTtsService = FakeRecetaTtsService()
+        fakeVozEngine = FakeReconocedorVozEngine()
+        fakeVibradorEngine = FakeVibradorEngine()
+        conectividad = FakeObservadorConectividad(conectadoInicial = true)
         recetaRepository.recetas.add(recetaGlobal)
         recetaRepository.recetas.add(recetaPropia)
     }
@@ -67,12 +91,23 @@ class DetalleViewModelTest {
     private fun crearViewModel(
         recetaId: String,
         auth: FakeAuthRepository = authRepository,
+        red: FakeObservadorConectividad = conectividad,
+        follow: FakeFollowRepository = followRepository,
     ) = DetalleViewModel(
-        recetaRepository = recetaRepository,
-        authRepository = auth,
-        recetaTtsService = fakeTtsService,
-        eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, auth),
+        observarDetalleUseCase = ObservarDetalleRecetaUseCase(recetaRepository),
+        refrescarDetalleUseCase = RefrescarDetalleRecetaUseCase(recetaRepository),
+        alternarLikeUseCase = AlternarLikeRecetaUseCase(recetaRepository),
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
+        eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, auth),
+        observarEstadoSeguimientoUseCase = ObservarEstadoSeguimientoUseCase(follow, auth),
+        seguirCocineroUseCase = SeguirCocineroUseCase(follow, auth),
+        dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(follow, auth),
+        obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
+        cerrarSesionUseCase = CerrarSesionUseCase(auth),
+        recetaTtsService = fakeTtsService,
+        reconocedorVozEngine = fakeVozEngine,
+        vibradorEngine = fakeVibradorEngine,
+        observadorConectividad = red,
         savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to recetaId)),
     )
 
@@ -294,9 +329,187 @@ class DetalleViewModelTest {
         assertTrue(receta.leDiLike)
         assertTrue(receta.esFavorito)
 
-        // Cambio desde otra pantalla sincroniza el detalle vía eventosSociales
+        // Cambio desde otra pantalla sincroniza el detalle vía flujo reactivo de Room
         recetaRepository.quitarFavorito("receta-global-100")
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
         assertFalse((vm.uiState.value.contenido as DetalleContenido.Listo).receta.esFavorito)
+    }
+
+    // ================= PRUEBAS OFFLINE + TTS LOCAL (UNIDAD 4) =================
+
+    @Test
+    fun sinConexion_detalleDesdeCacheLocal_permiteLecturaTtsCompletaYRefrescaAlReconectar() = runTest {
+        recetaRepository.sembrarCache(recetaGlobal)
+        recetaRepository.deberiaFallar = true
+        conectividad.establecerConectividad(false)
+
+        val vm = crearViewModel("receta-global-100")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // Muestra detalle completo desde Room aun sin conexión
+        assertTrue(vm.uiState.value.sinConexion)
+        val listo = vm.uiState.value.contenido as DetalleContenido.Listo
+        assertEquals("Mole Poblano Global", listo.receta.titulo)
+        assertEquals(listOf(Ingrediente("Pollo", "1", "kg")), listo.receta.ingredientes)
+        assertEquals(2, listo.receta.pasos.size)
+
+        // TTS funciona completamente offline sobre la receta almacenada localmente
+        vm.onReproducirTts()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals("receta-global-100", fakeTtsService.recetaReproducida?.id)
+        assertEquals(EtapaLectura.INTRODUCCION, vm.uiState.value.ttsState.etapa)
+
+        vm.onContinuarTts()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(EtapaLectura.PASO, vm.uiState.value.ttsState.etapa)
+        assertEquals(1, vm.uiState.value.ttsState.pasoActual)
+
+        // Al recuperar conexión actualiza automáticamente desde la API
+        recetaRepository.deberiaFallar = false
+        val llamadasAntes = recetaRepository.llamadasObtener
+        conectividad.establecerConectividad(true)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sinConexion)
+        assertEquals(llamadasAntes + 1, recetaRepository.llamadasObtener)
+    }
+
+    @Test
+    fun sinConexion_ySinCacheLocal_muestraEstadoErrorConReintento() = runTest {
+        recetaRepository.deberiaFallar = true
+        conectividad.establecerConectividad(false)
+
+        val vm = crearViewModel("receta-no-cacheada")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.contenido is DetalleContenido.Error)
+    }
+
+    // ================= PRUEBAS DE FOLLOW (UNIDAD 4 · FASE 3) =================
+
+    @Test
+    fun follow_cocineroAOtroAutor_seguirYDejarDeSeguirActualizaReactivamenteSinPresentarConfirmacionServidor() = runTest {
+        val vm = crearViewModel("receta-global-100")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.followState.puedeSeguir)
+        assertEquals("Chef Sofía", vm.uiState.value.followState.nombreAutor)
+        assertFalse(vm.uiState.value.followState.siguiendo)
+
+        // Seguir
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, followRepository.llamadasSeguir)
+        assertTrue(vm.uiState.value.followState.siguiendo)
+        assertTrue(vm.uiState.value.followState.esSimulado)
+        assertFalse(vm.uiState.value.followState.cargando)
+        assertTrue(vm.uiState.value.mensaje?.contains("simulación local") == true)
+
+        // Dejar de seguir
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, followRepository.llamadasDejarDeSeguir)
+        assertFalse(vm.uiState.value.followState.siguiendo)
+        assertFalse(vm.uiState.value.followState.cargando)
+    }
+
+    @Test
+    fun follow_actualizacionExternaEnRepositorio_actualizaEstadoReactivamenteViaFlow() = runTest {
+        val vm = crearViewModel("receta-global-100")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.followState.siguiendo)
+
+        followRepository.seguir("chef-sofia")
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.followState.siguiendo)
+
+        followRepository.dejarDeSeguir("chef-sofia")
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.followState.siguiendo)
+    }
+
+    @Test
+    fun follow_recetaPropia_impideAutoseguimientoEnUiYDominio() = runTest {
+        val vm = crearViewModel("receta-propia-200")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.followState.puedeSeguir)
+        assertEquals("Chef Ivan", vm.uiState.value.followState.nombreAutor)
+
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, followRepository.llamadasSeguir)
+        assertFalse(vm.uiState.value.followState.siguiendo)
+        assertEquals("No puedes seguirte a ti mismo.", vm.uiState.value.followState.error)
+    }
+
+    @Test
+    fun follow_visitanteNoAutenticado_restringeAccionYNoInvocaRepositorio() = runTest {
+        val authVisitante = FakeAuthRepository(null)
+        val vm = crearViewModel("receta-global-100", auth = authVisitante)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.followState.puedeSeguir)
+
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(0, followRepository.llamadasSeguir)
+        assertFalse(vm.uiState.value.followState.siguiendo)
+        assertEquals("Inicia sesión para seguir a otros cocineros.", vm.uiState.value.followState.error)
+    }
+
+    @Test
+    fun follow_errorEnRepositorio_muestraErrorYMantieneEstadoConsistente() = runTest {
+        followRepository.deberiaFallar = true
+        val vm = crearViewModel("receta-global-100")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.followState.siguiendo)
+        assertFalse(vm.uiState.value.followState.cargando)
+        assertEquals("Error simulado al actualizar seguimiento", vm.uiState.value.followState.error)
+        assertEquals("Error simulado al actualizar seguimiento", vm.uiState.value.mensaje)
+    }
+
+    @Test
+    fun cargar_cuandoResponde401_cierraSesionLocalYMarcaSesionExpirada() = runTest {
+        recetaRepository.simularUnauthorized = true
+        val vm = crearViewModel("receta-propia-200")
+
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.sesionExpirada)
+        assertFalse(vm.uiState.value.estaAutenticado)
+        assertFalse(authRepository.haySesion())
+    }
+
+    @Test
+    fun eliminar_cuandoResponde403_conservaSesionYMuestraMensajeDePermisos() = runTest {
+        val vm = crearViewModel("receta-propia-200")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        recetaRepository.simularForbidden = true
+        vm.onEliminarClick()
+        vm.onConfirmarEliminar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sesionExpirada)
+        assertTrue(authRepository.haySesion())
+        assertEquals("No tienes permisos para realizar esta acción.", vm.uiState.value.mensaje)
     }
 }

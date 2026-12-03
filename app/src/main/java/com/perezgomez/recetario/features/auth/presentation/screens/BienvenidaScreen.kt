@@ -72,6 +72,7 @@ fun BienvenidaScreen(
     onExplorarVisitante: () -> Unit,
     onIniciarSesion: () -> Unit,
     onCrearCuenta: () -> Unit,
+    onIrAContacto: () -> Unit = {},
     mensajeAviso: String? = null,
 ) {
     Surface(
@@ -249,20 +250,38 @@ fun BienvenidaScreen(
                     )
                 }
 
-                // Enlace de texto: "Crear cuenta"
-                TextButton(
-                    onClick = onCrearCuenta,
+                // Enlaces de texto: "Crear cuenta" y "Contáctame"
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(top = 2.dp, bottom = 12.dp),
                 ) {
+                    TextButton(onClick = onCrearCuenta) {
+                        Text(
+                            text = "Crear cuenta",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                            color = RojoCereza,
+                        )
+                    }
                     Text(
-                        text = "Crear cuenta",
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp,
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                        color = RojoCereza,
+                        text = "·",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = TextoSecundario,
                     )
+                    TextButton(onClick = onIrAContacto) {
+                        Text(
+                            text = "Contáctame",
+                            style = MaterialTheme.typography.titleSmall.copy(
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 15.sp,
+                            ),
+                            color = TextoSecundario,
+                        )
+                    }
                 }
             }
         }

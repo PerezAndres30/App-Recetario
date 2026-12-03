@@ -1,13 +1,21 @@
 package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
+import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.EliminarRecetaPropiaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.GetMisRecetasUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarCatalogoRecetasUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarMisRecetasUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.RefrescarCatalogoRecetasUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.ListaUi
 import com.perezgomez.recetario.features.recetas.presentation.screens.ModoHome
 import com.perezgomez.recetario.util.FakeAuthRepository
+import com.perezgomez.recetario.util.FakeObservadorConectividad
 import com.perezgomez.recetario.util.FakeRecetaRepository
 import com.perezgomez.recetario.util.MainDispatcherRule
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,6 +36,7 @@ class HomeViewModelTest {
 
     private lateinit var recetaRepository: FakeRecetaRepository
     private lateinit var authRepository: FakeAuthRepository
+    private lateinit var conectividad: FakeObservadorConectividad
     private lateinit var viewModel: HomeViewModel
 
     private val recetaGlobal = Receta(
@@ -57,15 +66,24 @@ class HomeViewModelTest {
     fun setUp() {
         recetaRepository = FakeRecetaRepository()
         authRepository = FakeAuthRepository(Usuario("user-1", "Carlos", "carlos@test.com"))
+        conectividad = FakeObservadorConectividad(conectadoInicial = true)
         viewModel = crearViewModel(authRepository)
     }
 
-    private fun crearViewModel(auth: FakeAuthRepository) = HomeViewModel(
-        recetaRepository = recetaRepository,
-        authRepository = auth,
+    private fun crearViewModel(
+        auth: FakeAuthRepository,
+        red: FakeObservadorConectividad = conectividad,
+    ) = HomeViewModel(
+        observarCatalogoUseCase = ObservarCatalogoRecetasUseCase(recetaRepository),
+        refrescarCatalogoUseCase = RefrescarCatalogoRecetasUseCase(recetaRepository),
+        observarMisRecetasUseCase = ObservarMisRecetasUseCase(recetaRepository, auth),
         getMisRecetasUseCase = GetMisRecetasUseCase(recetaRepository, auth),
         eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, auth),
+        alternarLikeUseCase = AlternarLikeRecetaUseCase(recetaRepository),
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
+        obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
+        cerrarSesionUseCase = CerrarSesionUseCase(auth),
+        observadorConectividad = red,
     )
 
     @Test
@@ -236,5 +254,63 @@ class HomeViewModelTest {
         assertTrue(viewModel.uiState.value.sesionExpirada)
         assertFalse(viewModel.uiState.value.estaAutenticado)
         assertFalse(authRepository.haySesion())
+    }
+
+    // ================= PRUEBAS OFFLINE-FIRST Y RECONEXIÓN (UNIDAD 4) =================
+
+    @Test
+    fun sinConexionConCachePrevia_muestraRecetasCacheadasYActualizaAlReconectar() = runTest {
+        val recetaCache = recetaGlobal.copy(
+            ingredientes = listOf(Ingrediente("Aguacate", "2", "piezas")),
+            pasos = listOf("Machacar el aguacate con limón."),
+        )
+        recetaRepository.sembrarCache(recetaCache)
+        recetaRepository.deberiaFallar = true
+        conectividad.establecerConectividad(false)
+
+        val vm = crearViewModel(authRepository)
+        vm.configurarModo(ModoHome.EXPLORAR)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        // Aunque la red falló, las recetas previamente cacheadas siguen disponibles
+        val estadoOffline = vm.uiState.value
+        assertTrue(estadoOffline.sinConexion)
+        assertTrue(estadoOffline.lista is ListaUi.Contenido)
+        assertEquals(listOf("Guacamole Comunitario"), (estadoOffline.lista as ListaUi.Contenido).recetas.map { it.titulo })
+        assertEquals("Error simulado en repositorio", estadoOffline.mensaje)
+
+        // Al recuperar internet se dispara la actualización automática de la caché
+        recetaRepository.deberiaFallar = false
+        recetaRepository.recetas.add(recetaCache.copy(titulo = "Guacamole Actualizado"))
+        val llamadasAntes = recetaRepository.llamadasListar
+        conectividad.establecerConectividad(true)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sinConexion)
+        assertEquals(llamadasAntes + 1, recetaRepository.llamadasListar)
+        val actualizado = vm.uiState.value.lista as ListaUi.Contenido
+        assertEquals("Guacamole Actualizado", actualizado.recetas[0].titulo)
+    }
+
+    @Test
+    fun sinConexionConCacheVacia_muestraErrorYReintentoRecuperaContenido() = runTest {
+        recetaRepository.deberiaFallar = true
+        conectividad.establecerConectividad(false)
+
+        viewModel.configurarModo(ModoHome.EXPLORAR)
+        viewModel.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.lista is ListaUi.Error)
+
+        // Reintento cuando vuelve la red
+        recetaRepository.deberiaFallar = false
+        recetaRepository.recetas.add(recetaGlobal)
+        viewModel.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        val contenido = viewModel.uiState.value.lista as ListaUi.Contenido
+        assertEquals(1, contenido.recetas.size)
     }
 }

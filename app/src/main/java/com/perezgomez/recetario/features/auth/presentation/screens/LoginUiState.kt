@@ -1,5 +1,8 @@
 package com.perezgomez.recetario.features.auth.presentation.screens
 
+import androidx.compose.runtime.Immutable
+
+@Immutable
 data class LoginUiState(
     val correo: String = "",
     val password: String = "",
