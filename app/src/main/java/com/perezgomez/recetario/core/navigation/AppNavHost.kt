@@ -18,6 +18,8 @@ import com.perezgomez.recetario.features.auth.presentation.screens.LoginScreen
 import com.perezgomez.recetario.features.auth.presentation.screens.RegisterScreen
 import com.perezgomez.recetario.features.auth.presentation.viewmodels.LoginViewModel
 import com.perezgomez.recetario.features.auth.presentation.viewmodels.RegisterViewModel
+import com.perezgomez.recetario.features.contacto.presentation.screens.ContactoScreen
+import com.perezgomez.recetario.features.contacto.presentation.viewmodels.ContactoViewModel
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleScreen
 import com.perezgomez.recetario.features.recetas.presentation.screens.FavoritosScreen
 import com.perezgomez.recetario.features.recetas.presentation.screens.FormScreen
@@ -41,6 +43,7 @@ fun AppNavHost(
                 onExplorarVisitante = { navController.navigate(Rutas.EXPLORAR) },
                 onIniciarSesion = { navController.navigate(Rutas.LOGIN) },
                 onCrearCuenta = { navController.navigate(Rutas.REGISTRO) },
+                onIrAContacto = { navController.navigate(Rutas.CONTACTO) },
             )
         }
 
@@ -81,6 +84,7 @@ fun AppNavHost(
                 onIrAExplorar = {},
                 onIrAMisRecetas = { navController.irAPestanaPrincipal(Rutas.HOME) },
                 onIrAFavoritos = { navController.irAPestanaPrincipal(Rutas.FAVORITOS) },
+                onIrAContacto = { navController.navigate(Rutas.CONTACTO) },
                 onIniciarSesion = { navController.navigate(Rutas.LOGIN) },
                 onSesionCerrada = { navController.irABienvenidaLimpiandoPila() },
             )
@@ -104,6 +108,7 @@ fun AppNavHost(
                     onIrAExplorar = { navController.irAPestanaPrincipal(Rutas.EXPLORAR) },
                     onIrAMisRecetas = {},
                     onIrAFavoritos = { navController.irAPestanaPrincipal(Rutas.FAVORITOS) },
+                    onIrAContacto = { navController.navigate(Rutas.CONTACTO) },
                     onIniciarSesion = { navController.navigate(Rutas.LOGIN) },
                     onSesionCerrada = { navController.irABienvenidaLimpiandoPila() },
                 )
@@ -123,11 +128,20 @@ fun AppNavHost(
                     viewModel = hiltViewModel<FavoritosViewModel>(),
                     onIrAExplorar = { navController.irAPestanaPrincipal(Rutas.EXPLORAR) },
                     onIrAMisRecetas = { navController.irAPestanaPrincipal(Rutas.HOME) },
+                    onIrAContacto = { navController.navigate(Rutas.CONTACTO) },
                     onVerDetalle = { id -> navController.navigate(Rutas.detalle(id)) },
                     onSesionCerrada = { navController.irABienvenidaLimpiandoPila() },
                     onSesionExpirada = { navController.navigate(Rutas.LOGIN) { popUpTo(Rutas.FAVORITOS) { inclusive = true } } },
                 )
             }
+        }
+
+        // Contáctame: accesible tanto para Visitantes como para Cocineros autenticados
+        composable(Rutas.CONTACTO) {
+            ContactoScreen(
+                viewModel = hiltViewModel<ContactoViewModel>(),
+                onVolver = { navController.popBackStack() },
+            )
         }
 
         composable(

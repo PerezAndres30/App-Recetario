@@ -9,6 +9,7 @@ object Rutas {
     const val FAVORITOS = "favoritos"
     const val DETALLE = "detalle/{id}"
     const val FORMULARIO = "formulario?id={id}"
+    const val CONTACTO = "contacto"
 
     /** Nombre del argumento de ruta que lleva el id de la receta. */
     const val ARG_ID = "id"

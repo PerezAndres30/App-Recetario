@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +86,7 @@ fun FavoritosScreen(
     viewModel: FavoritosViewModel,
     onIrAExplorar: () -> Unit,
     onIrAMisRecetas: () -> Unit,
+    onIrAContacto: () -> Unit = {},
     onVerDetalle: (String) -> Unit,
     onSesionCerrada: () -> Unit,
     onSesionExpirada: () -> Unit = onSesionCerrada,
@@ -118,6 +120,7 @@ fun FavoritosScreen(
         onReintentar = viewModel::cargar,
         onIrAExplorar = onIrAExplorar,
         onIrAMisRecetas = onIrAMisRecetas,
+        onIrAContacto = onIrAContacto,
         onVerDetalle = onVerDetalle,
         onToggleLike = viewModel::onToggleLike,
         onQuitarFavorito = viewModel::onQuitarFavorito,
@@ -135,6 +138,7 @@ fun FavoritosContent(
     onReintentar: () -> Unit = {},
     onIrAExplorar: () -> Unit,
     onIrAMisRecetas: () -> Unit,
+    onIrAContacto: () -> Unit = {},
     onVerDetalle: (String) -> Unit,
     onToggleLike: (String) -> Unit,
     onQuitarFavorito: (String) -> Unit,
@@ -170,6 +174,16 @@ fun FavoritosContent(
                                 tint = TextoPrincipal,
                             )
                         }
+                    }
+                    IconButton(
+                        onClick = onIrAContacto,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Email,
+                            contentDescription = "Contáctame",
+                            tint = TextoPrincipal,
+                        )
                     }
                     IconButton(
                         onClick = onCerrarSesion,
