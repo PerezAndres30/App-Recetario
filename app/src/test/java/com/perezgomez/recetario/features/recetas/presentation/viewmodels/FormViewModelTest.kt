@@ -1,14 +1,21 @@
 package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
 import androidx.lifecycle.SavedStateHandle
+import com.perezgomez.recetario.core.hardware.storage.domain.EliminarFotoTemporalUseCase
 import com.perezgomez.recetario.core.hardware.storage.domain.PrepararCapturaFotoUseCase
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
+import com.perezgomez.recetario.features.recetas.domain.usecases.ActualizarRecetaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.CrearRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.DescartarImagenTemporalUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObtenerRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.PrepararImagenRecetaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.SubirImagenRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.IngredienteForm
 import com.perezgomez.recetario.util.FakeAlmacenTemporalFotos
 import com.perezgomez.recetario.util.FakeAuthRepository
@@ -43,13 +50,16 @@ class FormViewModelTest {
         auth: FakeAuthRepository = authRepository,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ) = FormViewModel(
-        recetaRepository = recetaRepository,
-        authRepository = auth,
-        imagenRepository = imagenRepository,
+        obtenerRecetaUseCase = ObtenerRecetaUseCase(recetaRepository),
+        crearRecetaUseCase = CrearRecetaUseCase(recetaRepository),
+        actualizarRecetaUseCase = ActualizarRecetaUseCase(recetaRepository),
+        subirImagenRecetaUseCase = SubirImagenRecetaUseCase(imagenRepository),
+        obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
+        cerrarSesionUseCase = CerrarSesionUseCase(auth),
         prepararImagenRecetaUseCase = PrepararImagenRecetaUseCase(procesadorImagen),
         descartarImagenTemporalUseCase = DescartarImagenTemporalUseCase(procesadorImagen),
         prepararCapturaFotoUseCase = PrepararCapturaFotoUseCase(almacenTemporalFotos),
-        almacenTemporalFotos = almacenTemporalFotos,
+        eliminarFotoTemporalUseCase = EliminarFotoTemporalUseCase(almacenTemporalFotos),
         savedStateHandle = savedStateHandle,
     )
 
@@ -419,5 +429,33 @@ class FormViewModelTest {
 
         assertEquals(null, uri)
         assertNotNull(vm.uiState.value.error)
+    }
+
+    // ---- gestión HTTP 401 vs 403 ------------------------------------------
+
+    @Test
+    fun onGuardar_cuandoResponde401_cierraSesionLocalYMarcaSesionExpirada() = runTest {
+        recetaRepository.simularUnauthorized = true
+        val vm = nuevaConDatosValidos()
+
+        vm.onGuardar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.sesionExpirada)
+        assertFalse(authRepository.haySesion())
+        assertFalse(vm.uiState.value.guardando)
+    }
+
+    @Test
+    fun onGuardar_cuandoResponde403_conservaSesionYMuestraErrorDePermisos() = runTest {
+        recetaRepository.simularForbidden = true
+        val vm = nuevaConDatosValidos()
+
+        vm.onGuardar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sesionExpirada)
+        assertTrue(authRepository.haySesion())
+        assertEquals("No tienes permisos para realizar esta acción.", vm.uiState.value.error)
     }
 }

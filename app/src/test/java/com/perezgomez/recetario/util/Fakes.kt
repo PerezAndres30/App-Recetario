@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.util
 
 import com.perezgomez.recetario.core.domain.error.AppException
+import com.perezgomez.recetario.core.domain.error.ForbiddenException
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import com.perezgomez.recetario.core.hardware.storage.domain.AlmacenTemporalFotos
 import com.perezgomez.recetario.core.hardware.storage.domain.CapturaFotoTemporal
@@ -43,6 +44,7 @@ class FakeRecetaRepository : RecetaRepository {
     val recetas = mutableListOf<Receta>()
     var deberiaFallar: Boolean = false
     var simularUnauthorized: Boolean = false
+    var simularForbidden: Boolean = false
     var retardoSocialMs: Long = 0L
     var mensajeError: String = "Error simulado en repositorio"
 
@@ -85,8 +87,13 @@ class FakeRecetaRepository : RecetaRepository {
     var ultimoCambioImagen: CambioImagen? = null
     var ultimoSoloMias: Boolean? = null
 
-    private fun errorSimulado(): Throwable =
-        if (simularUnauthorized) UnauthorizedException("Tu sesión expiró.") else AppException(mensajeError)
+    private fun hayFalloSimulado(): Boolean = deberiaFallar || simularUnauthorized || simularForbidden
+
+    private fun errorSimulado(): Throwable = when {
+        simularUnauthorized -> UnauthorizedException("Tu sesión expiró.")
+        simularForbidden -> ForbiddenException("No tienes permisos para realizar esta acción.")
+        else -> AppException(mensajeError)
+    }
 
     private fun sincronizarEnCache(item: Receta) {
         _cacheLocal.update { actual ->
@@ -98,7 +105,7 @@ class FakeRecetaRepository : RecetaRepository {
     override suspend fun listar(soloMias: Boolean): Result<List<Receta>> {
         llamadasListar++
         ultimoSoloMias = soloMias
-        if (deberiaFallar || simularUnauthorized) return Result.failure(errorSimulado())
+        if (hayFalloSimulado()) return Result.failure(errorSimulado())
         val resultado = if (soloMias) recetas.filter { it.esPropia } else recetas.toList()
         if (soloMias) {
             _cacheLocal.update { actual ->
@@ -114,7 +121,7 @@ class FakeRecetaRepository : RecetaRepository {
     override suspend fun obtener(id: String): Result<Receta> {
         llamadasObtener++
         val receta = recetas.find { it.id == id }
-        return if (deberiaFallar || simularUnauthorized || receta == null) {
+        return if (hayFalloSimulado() || receta == null) {
             Result.failure(errorSimulado())
         } else {
             sincronizarEnCache(receta)
@@ -124,7 +131,7 @@ class FakeRecetaRepository : RecetaRepository {
 
     override suspend fun crear(receta: Receta): Result<Receta> {
         llamadasCrear++
-        return if (deberiaFallar || simularUnauthorized) {
+        return if (hayFalloSimulado()) {
             Result.failure(errorSimulado())
         } else {
             val creada = receta.copy(
@@ -140,7 +147,7 @@ class FakeRecetaRepository : RecetaRepository {
     override suspend fun actualizar(receta: Receta, imagen: CambioImagen): Result<Receta> {
         llamadasActualizar++
         ultimoCambioImagen = imagen
-        return if (deberiaFallar || simularUnauthorized) {
+        return if (hayFalloSimulado()) {
             Result.failure(errorSimulado())
         } else {
             val actual = recetas.find { it.id == receta.id }
@@ -177,7 +184,7 @@ class FakeRecetaRepository : RecetaRepository {
 
     override suspend fun eliminar(id: String): Result<Unit> {
         llamadasEliminar++
-        return if (deberiaFallar || simularUnauthorized) {
+        return if (hayFalloSimulado()) {
             Result.failure(errorSimulado())
         } else {
             recetas.removeAll { it.id == id }

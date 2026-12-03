@@ -106,6 +106,7 @@ fun DetalleScreen(
     onVolver: () -> Unit,
     onEditar: (String) -> Unit,
     onEliminada: () -> Unit,
+    onSesionExpirada: () -> Unit = {},
     estaAutenticado: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -136,6 +137,10 @@ fun DetalleScreen(
 
     LaunchedEffect(state.eliminada) {
         if (state.eliminada) onEliminada()
+    }
+
+    LaunchedEffect(state.sesionExpirada) {
+        if (state.sesionExpirada) onSesionExpirada()
     }
 
     DetalleContent(

@@ -45,5 +45,6 @@ data class FormUiState(
     val errores: FormErrores = FormErrores(),
     val error: String? = null,
     val guardado: Boolean = false,
+    val sesionExpirada: Boolean = false,
     val mensajeExito: String = "",
 )

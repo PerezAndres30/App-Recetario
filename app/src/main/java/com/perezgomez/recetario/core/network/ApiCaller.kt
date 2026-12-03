@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.core.network
 
 import com.perezgomez.recetario.core.domain.error.AppException
+import com.perezgomez.recetario.core.domain.error.ForbiddenException
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import java.io.IOException
 import javax.inject.Inject
@@ -31,6 +32,9 @@ class ApiCaller @Inject constructor(private val json: Json) {
         val mensajeApi = cuerpo?.let { runCatching { json.decodeFromString<ErrorDto>(it).error }.getOrNull() }
         if (e.code() == 401) {
             return UnauthorizedException(mensajeApi ?: "Tu sesión expiró. Inicia sesión de nuevo.")
+        }
+        if (e.code() == 403) {
+            return ForbiddenException(mensajeApi ?: "No tienes permisos para realizar esta acción.")
         }
         val mensaje = mensajeApi ?: when (e.code()) {
             404 -> "No se encontró lo que buscabas."

@@ -3,6 +3,8 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.SavedStateHandle
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
@@ -94,7 +96,8 @@ class DetalleViewModelTest {
         observarEstadoSeguimientoUseCase = ObservarEstadoSeguimientoUseCase(follow, auth),
         seguirCocineroUseCase = SeguirCocineroUseCase(follow, auth),
         dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(follow, auth),
-        authRepository = auth,
+        obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
+        cerrarSesionUseCase = CerrarSesionUseCase(auth),
         recetaTtsService = fakeTtsService,
         observadorConectividad = red,
         savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to recetaId)),
@@ -471,5 +474,34 @@ class DetalleViewModelTest {
         assertFalse(vm.uiState.value.followState.cargando)
         assertEquals("Error simulado al actualizar seguimiento", vm.uiState.value.followState.error)
         assertEquals("Error simulado al actualizar seguimiento", vm.uiState.value.mensaje)
+    }
+
+    @Test
+    fun cargar_cuandoResponde401_cierraSesionLocalYMarcaSesionExpirada() = runTest {
+        recetaRepository.simularUnauthorized = true
+        val vm = crearViewModel("receta-propia-200")
+
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.sesionExpirada)
+        assertFalse(vm.uiState.value.estaAutenticado)
+        assertFalse(authRepository.haySesion())
+    }
+
+    @Test
+    fun eliminar_cuandoResponde403_conservaSesionYMuestraMensajeDePermisos() = runTest {
+        val vm = crearViewModel("receta-propia-200")
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        recetaRepository.simularForbidden = true
+        vm.onEliminarClick()
+        vm.onConfirmarEliminar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.sesionExpirada)
+        assertTrue(authRepository.haySesion())
+        assertEquals("No tienes permisos para realizar esta acción.", vm.uiState.value.mensaje)
     }
 }

@@ -1,6 +1,8 @@
 package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
@@ -72,7 +74,8 @@ class FavoritosViewModelTest {
         getFavoritosUseCase = GetFavoritosUseCase(recetaRepository, auth),
         alternarLikeUseCase = AlternarLikeRecetaUseCase(recetaRepository),
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
-        authRepository = auth,
+        obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
+        cerrarSesionUseCase = CerrarSesionUseCase(auth),
         observadorConectividad = red,
     )
 

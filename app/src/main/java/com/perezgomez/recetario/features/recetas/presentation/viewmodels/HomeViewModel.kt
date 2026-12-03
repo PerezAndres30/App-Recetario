@@ -4,7 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import com.perezgomez.recetario.core.network.ObservadorConectividad
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
@@ -34,17 +35,20 @@ class HomeViewModel @Inject constructor(
     private val eliminarRecetaPropiaUseCase: EliminarRecetaPropiaUseCase,
     private val alternarLikeUseCase: AlternarLikeRecetaUseCase,
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
-    private val authRepository: AuthRepository,
+    private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
+    private val cerrarSesionUseCase: CerrarSesionUseCase,
     private val observadorConectividad: ObservadorConectividad,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        HomeUiState(
-            estaAutenticado = authRepository.haySesion(),
-            nombreUsuario = authRepository.usuarioActual()?.nombre.orEmpty(),
-            modo = if (authRepository.haySesion()) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
-            sinConexion = !observadorConectividad.estaConectado.value,
-        ),
+        obtenerSesionActualUseCase().let { sesion ->
+            HomeUiState(
+                estaAutenticado = sesion.autenticado,
+                nombreUsuario = sesion.usuario?.nombre.orEmpty(),
+                modo = if (sesion.autenticado) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
+                sinConexion = !observadorConectividad.estaConectado.value,
+            )
+        },
     )
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
@@ -72,8 +76,8 @@ class HomeViewModel @Inject constructor(
     }
 
     fun configurarModo(modo: ModoHome) {
-        val autenticado = authRepository.haySesion()
-        val claveSesion = claveSesionActual()
+        val sesion = obtenerSesionActualUseCase()
+        val claveSesion = sesion.claveActor
         val cambioModoOSesion = modoObservado != modo || sesionObservada != claveSesion
         if (cambioModoOSesion) {
             sincronizacionCompletada = false
@@ -81,8 +85,8 @@ class HomeViewModel @Inject constructor(
         _uiState.update {
             it.copy(
                 modo = modo,
-                estaAutenticado = autenticado,
-                nombreUsuario = if (autenticado) authRepository.usuarioActual()?.nombre.orEmpty() else "",
+                estaAutenticado = sesion.autenticado,
+                nombreUsuario = sesion.usuario?.nombre.orEmpty(),
             )
         }
         asegurarObservacionCache(modo, claveSesion)
@@ -91,18 +95,17 @@ class HomeViewModel @Inject constructor(
     /** Se llama al entrar/volver a primer plano, al pulsar Actualizar/Reintentar o al recuperar conexión. */
     fun cargar() {
         haSolicitadoCarga = true
-        val autenticado = authRepository.haySesion()
+        val sesion = obtenerSesionActualUseCase()
         val modoActual = _uiState.value.modo
-        val claveSesion = claveSesionActual()
-        asegurarObservacionCache(modoActual, claveSesion)
+        asegurarObservacionCache(modoActual, sesion.claveActor)
 
         val yaHayDatos = _uiState.value.lista is ListaUi.Contenido
         _uiState.update {
             it.copy(
                 lista = if (yaHayDatos) it.lista else ListaUi.Cargando,
                 actualizando = true,
-                estaAutenticado = autenticado,
-                nombreUsuario = if (autenticado) authRepository.usuarioActual()?.nombre.orEmpty() else "",
+                estaAutenticado = sesion.autenticado,
+                nombreUsuario = sesion.usuario?.nombre.orEmpty(),
                 sesionExpirada = false,
             )
         }
@@ -190,7 +193,7 @@ class HomeViewModel @Inject constructor(
     fun onToggleFavorito(recetaId: String) {
         val actual = _uiState.value
         if (actual.favoritosEnProceso.contains(recetaId)) return
-        if (!authRepository.haySesion()) {
+        if (!obtenerSesionActualUseCase().autenticado) {
             _uiState.update { it.copy(mensaje = "Inicia sesión para guardar recetas en favoritos.") }
             return
         }
@@ -236,7 +239,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun onEliminarClick(receta: Receta) {
-        if (!authRepository.haySesion() || !receta.esPropia) return
+        if (!obtenerSesionActualUseCase().autenticado || !receta.esPropia) return
         _uiState.update { it.copy(recetaAEliminar = receta) }
     }
 
@@ -244,7 +247,7 @@ class HomeViewModel @Inject constructor(
 
     fun onConfirmarEliminar() {
         val receta = _uiState.value.recetaAEliminar ?: return
-        if (!authRepository.haySesion() || !receta.esPropia) {
+        if (!obtenerSesionActualUseCase().autenticado || !receta.esPropia) {
             _uiState.update { it.copy(recetaAEliminar = null) }
             return
         }
@@ -287,7 +290,7 @@ class HomeViewModel @Inject constructor(
         modoObservado = null
         sesionObservada = null
         sincronizacionCompletada = false
-        authRepository.cerrarSesion()
+        cerrarSesionUseCase()
         _uiState.update { estado ->
             val listaPublicaLimpia = when {
                 estado.modo == ModoHome.MIS_RECETAS -> ListaUi.Vacia
@@ -353,19 +356,14 @@ class HomeViewModel @Inject constructor(
         }
     }
 
-    private fun claveSesionActual(): String =
-        if (authRepository.haySesion()) {
-            "USER#${authRepository.usuarioActual()?.id.orEmpty()}"
-        } else {
-            "ANON"
-        }
+    private fun claveSesionActual(): String = obtenerSesionActualUseCase().claveActor
 
     private fun manejarSesionExpirada(mensaje: String?) {
         syncJob?.cancel()
         observacionJob?.cancel()
         modoObservado = null
         sesionObservada = null
-        authRepository.cerrarSesion()
+        cerrarSesionUseCase()
         _uiState.update { estado ->
             val listaSinPrivados = when {
                 estado.modo == ModoHome.MIS_RECETAS -> ListaUi.Vacia

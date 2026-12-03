@@ -162,6 +162,7 @@ fun AppNavHost(
                     }
                 },
                 onEliminada = { navController.volverConMensaje("Receta eliminada") },
+                onSesionExpirada = { navController.navigate(Rutas.LOGIN) },
                 estaAutenticado = authRepository.haySesion(),
             )
         }
@@ -188,6 +189,11 @@ fun AppNavHost(
                     viewModel = hiltViewModel<FormViewModel>(),
                     onVolver = { navController.popBackStack() },
                     onGuardado = { mensaje -> navController.volverConMensaje(mensaje) },
+                    onSesionExpirada = {
+                        navController.navigate(Rutas.LOGIN) {
+                            popUpTo(Rutas.FORMULARIO) { inclusive = true }
+                        }
+                    },
                 )
             }
         }

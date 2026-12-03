@@ -2,7 +2,7 @@ package com.perezgomez.recetario.features.contacto.presentation.viewmodels
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalContactoDirecto
 import com.perezgomez.recetario.features.contacto.domain.entities.SolicitudContacto
 import com.perezgomez.recetario.features.contacto.domain.usecases.EnviarMensajeContactoUseCase
@@ -21,7 +21,7 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class ContactoViewModel @Inject constructor(
-    private val authRepository: AuthRepository,
+    private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val obtenerCanalesContactoUseCase: ObtenerCanalesContactoUseCase,
     private val validarFormularioContactoUseCase: ValidarFormularioContactoUseCase,
     private val enviarMensajeContactoUseCase: EnviarMensajeContactoUseCase,
@@ -32,13 +32,12 @@ class ContactoViewModel @Inject constructor(
     val uiState: StateFlow<ContactoUiState> = _uiState.asStateFlow()
 
     private fun estadoInicial(): ContactoUiState {
-        val autenticado = authRepository.haySesion()
-        val usuario = if (autenticado) authRepository.usuarioActual() else null
+        val sesion = obtenerSesionActualUseCase()
         val canales = obtenerCanalesContactoUseCase()
         return ContactoUiState(
-            estaAutenticado = autenticado,
-            nombre = usuario?.nombre.orEmpty(),
-            correo = usuario?.correo.orEmpty(),
+            estaAutenticado = sesion.autenticado,
+            nombre = sesion.usuario?.nombre.orEmpty(),
+            correo = sesion.usuario?.correo.orEmpty(),
             correoSoporte = canales.correoSoporte,
             telefonoSoporte = canales.telefonoSoporte,
             whatsappSoporte = canales.whatsappSoporte,

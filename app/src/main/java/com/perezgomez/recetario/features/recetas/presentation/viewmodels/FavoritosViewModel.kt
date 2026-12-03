@@ -4,7 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import com.perezgomez.recetario.core.network.ObservadorConectividad
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
@@ -27,13 +28,14 @@ class FavoritosViewModel @Inject constructor(
     private val getFavoritosUseCase: GetFavoritosUseCase,
     private val alternarLikeUseCase: AlternarLikeRecetaUseCase,
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
-    private val authRepository: AuthRepository,
+    private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
+    private val cerrarSesionUseCase: CerrarSesionUseCase,
     private val observadorConectividad: ObservadorConectividad,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         FavoritosUiState(
-            nombreUsuario = authRepository.usuarioActual()?.nombre.orEmpty(),
+            nombreUsuario = obtenerSesionActualUseCase().usuario?.nombre.orEmpty(),
             sinConexion = !observadorConectividad.estaConectado.value,
         ),
     )
@@ -53,19 +55,21 @@ class FavoritosViewModel @Inject constructor(
         }
         viewModelScope.launch {
             observadorConectividad.reconexion.collect {
-                if (haSolicitadoCarga && authRepository.haySesion() && !_uiState.value.actualizando) {
+                if (haSolicitadoCarga && obtenerSesionActualUseCase().autenticado && !_uiState.value.actualizando) {
                     cargar()
                 }
             }
         }
-        if (authRepository.haySesion()) {
-            asegurarObservacionCache(claveSesionActual())
+        val sesion = obtenerSesionActualUseCase()
+        if (sesion.autenticado) {
+            asegurarObservacionCache(sesion.claveActor)
         }
     }
 
     fun cargar() {
         haSolicitadoCarga = true
-        if (!authRepository.haySesion()) {
+        val sesion = obtenerSesionActualUseCase()
+        if (!sesion.autenticado) {
             observacionJob?.cancel()
             syncJob?.cancel()
             sesionObservada = null
@@ -80,14 +84,14 @@ class FavoritosViewModel @Inject constructor(
             return
         }
 
-        asegurarObservacionCache(claveSesionActual())
+        asegurarObservacionCache(sesion.claveActor)
 
         val yaHayDatos = _uiState.value.lista is FavoritosListaUi.Contenido
         _uiState.update {
             it.copy(
                 lista = if (yaHayDatos) it.lista else FavoritosListaUi.Cargando,
                 actualizando = true,
-                nombreUsuario = authRepository.usuarioActual()?.nombre.orEmpty(),
+                nombreUsuario = sesion.usuario?.nombre.orEmpty(),
                 sesionExpirada = false,
             )
         }
@@ -217,7 +221,7 @@ class FavoritosViewModel @Inject constructor(
         observacionJob?.cancel()
         sesionObservada = null
         sincronizacionCompletada = false
-        authRepository.cerrarSesion()
+        cerrarSesionUseCase()
         _uiState.update {
             it.copy(
                 lista = FavoritosListaUi.Vacia,
@@ -264,14 +268,11 @@ class FavoritosViewModel @Inject constructor(
         }
     }
 
-    private fun claveSesionActual(): String =
-        "USER#${authRepository.usuarioActual()?.id.orEmpty()}"
-
     private fun manejarSesionExpirada(mensaje: String?) {
         syncJob?.cancel()
         observacionJob?.cancel()
         sesionObservada = null
-        authRepository.cerrarSesion()
+        cerrarSesionUseCase()
         _uiState.update {
             it.copy(
                 lista = FavoritosListaUi.Vacia,

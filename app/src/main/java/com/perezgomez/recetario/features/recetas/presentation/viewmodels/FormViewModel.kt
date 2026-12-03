@@ -3,18 +3,22 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.perezgomez.recetario.core.domain.error.UnauthorizedException
 import com.perezgomez.recetario.core.domain.validation.Validadores
-import com.perezgomez.recetario.core.hardware.storage.domain.AlmacenTemporalFotos
+import com.perezgomez.recetario.core.hardware.storage.domain.EliminarFotoTemporalUseCase
 import com.perezgomez.recetario.core.hardware.storage.domain.PrepararCapturaFotoUseCase
 import com.perezgomez.recetario.core.navigation.Rutas
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
+import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
-import com.perezgomez.recetario.features.recetas.domain.repositories.ImagenRepository
-import com.perezgomez.recetario.features.recetas.domain.repositories.RecetaRepository
+import com.perezgomez.recetario.features.recetas.domain.usecases.ActualizarRecetaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.CrearRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.DescartarImagenTemporalUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.ObtenerRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.PrepararImagenRecetaUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.SubirImagenRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.FormErrores
 import com.perezgomez.recetario.features.recetas.presentation.screens.FormUiState
 import com.perezgomez.recetario.features.recetas.presentation.screens.IngredienteForm
@@ -29,13 +33,16 @@ import kotlinx.coroutines.launch
 /** Un solo ViewModel para crear y editar: si llega un id por navegación, precarga la receta. */
 @HiltViewModel
 class FormViewModel @Inject constructor(
-    private val recetaRepository: RecetaRepository,
-    private val authRepository: AuthRepository,
-    private val imagenRepository: ImagenRepository,
+    private val obtenerRecetaUseCase: ObtenerRecetaUseCase,
+    private val crearRecetaUseCase: CrearRecetaUseCase,
+    private val actualizarRecetaUseCase: ActualizarRecetaUseCase,
+    private val subirImagenRecetaUseCase: SubirImagenRecetaUseCase,
+    private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
+    private val cerrarSesionUseCase: CerrarSesionUseCase,
     private val prepararImagenRecetaUseCase: PrepararImagenRecetaUseCase,
     private val descartarImagenTemporalUseCase: DescartarImagenTemporalUseCase,
     private val prepararCapturaFotoUseCase: PrepararCapturaFotoUseCase,
-    private val almacenTemporalFotos: AlmacenTemporalFotos,
+    private val eliminarFotoTemporalUseCase: EliminarFotoTemporalUseCase,
     private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -61,7 +68,7 @@ class FormViewModel @Inject constructor(
         if (id.isEmpty()) return
         _uiState.update { it.copy(cargando = true, error = null) }
         viewModelScope.launch {
-            recetaRepository.obtener(id)
+            obtenerRecetaUseCase(id)
                 .onSuccess { receta ->
                     creadaEn = receta.creadaEn
                     imagenOriginalUrl = receta.imagenUrl
@@ -81,7 +88,13 @@ class FormViewModel @Inject constructor(
                         )
                     }
                 }
-                .onFailure { e -> _uiState.update { it.copy(cargando = false, error = e.message) } }
+                .onFailure { e ->
+                    if (e is UnauthorizedException) {
+                        manejarSesionExpirada(e.message)
+                    } else {
+                        _uiState.update { it.copy(cargando = false, error = e.message) }
+                    }
+                }
         }
     }
 
@@ -177,7 +190,7 @@ class FormViewModel @Inject constructor(
         val rutaCruda = rutaCapturaCamaraPendiente
         rutaCapturaCamaraPendiente = null
         if (!tomada || uriCaptura.isNullOrBlank()) {
-            if (rutaCruda != null) almacenTemporalFotos.eliminarArchivo(rutaCruda)
+            if (rutaCruda != null) eliminarFotoTemporalUseCase(rutaCruda)
             return
         }
         onFotoElegida(origen = uriCaptura, rutaCrudaALimpiar = rutaCruda)
@@ -186,7 +199,7 @@ class FormViewModel @Inject constructor(
     /** La cámara o la galería devolvieron [origen] (uri): se comprime y queda como vista previa. */
     fun onFotoElegida(origen: String, rutaCrudaALimpiar: String? = null) {
         if (_uiState.value.procesandoImagen || _uiState.value.guardando) {
-            if (rutaCrudaALimpiar != null) almacenTemporalFotos.eliminarArchivo(rutaCrudaALimpiar)
+            if (rutaCrudaALimpiar != null) eliminarFotoTemporalUseCase(rutaCrudaALimpiar)
             return
         }
         _uiState.update { it.copy(procesandoImagen = true, error = null) }
@@ -199,7 +212,7 @@ class FormViewModel @Inject constructor(
                     }
                     .onFailure { e -> _uiState.update { it.copy(procesandoImagen = false, error = e.message) } }
             } finally {
-                if (rutaCrudaALimpiar != null) almacenTemporalFotos.eliminarArchivo(rutaCrudaALimpiar)
+                if (rutaCrudaALimpiar != null) eliminarFotoTemporalUseCase(rutaCrudaALimpiar)
             }
         }
     }
@@ -215,7 +228,7 @@ class FormViewModel @Inject constructor(
     private fun limpiarCapturaCamaraPendiente() {
         val pendiente = rutaCapturaCamaraPendiente
         rutaCapturaCamaraPendiente = null
-        if (pendiente != null) almacenTemporalFotos.eliminarArchivo(pendiente)
+        if (pendiente != null) eliminarFotoTemporalUseCase(pendiente)
     }
 
     override fun onCleared() {
@@ -229,7 +242,7 @@ class FormViewModel @Inject constructor(
         val actual = _uiState.value
         if (actual.guardando || actual.cargando || actual.procesandoImagen) return
 
-        if (!authRepository.haySesion()) {
+        if (!obtenerSesionActualUseCase().autenticado) {
             _uiState.update { it.copy(error = "Debes iniciar sesión para crear o editar recetas.") }
             return
         }
@@ -262,17 +275,27 @@ class FormViewModel @Inject constructor(
 
     /** Receta nueva: primero se guarda el texto (así existe un id) y después se sube la foto. */
     private suspend fun guardarNueva(receta: Receta, fotoLocal: String?) {
-        val creada = recetaRepository.crear(receta).getOrElse { e ->
-            _uiState.update { it.copy(guardando = false, error = e.message) }
+        val creada = crearRecetaUseCase(receta).getOrElse { e ->
+            if (e is UnauthorizedException) {
+                manejarSesionExpirada(e.message)
+            } else {
+                _uiState.update { it.copy(guardando = false, error = e.message) }
+            }
             return
         }
         var mensaje = "Receta creada"
         if (fotoLocal != null) {
-            val subida = imagenRepository.subir(creada.id, fotoLocal)
+            val subida = subirImagenRecetaUseCase(creada.id, fotoLocal)
                 .mapCatching { img ->
-                    recetaRepository.actualizar(creada, CambioImagen.Establecer(img.url, img.publicId)).getOrThrow()
+                    actualizarRecetaUseCase(creada, CambioImagen.Establecer(img.url, img.publicId)).getOrThrow()
                 }
             if (subida.isFailure) {
+                val errorSubida = subida.exceptionOrNull()
+                if (errorSubida is UnauthorizedException) {
+                    descartarImagenTemporalUseCase(fotoLocal)
+                    manejarSesionExpirada(errorSubida.message)
+                    return
+                }
                 mensaje = "Receta creada, pero la foto no se pudo subir. Edita la receta para intentarlo otra vez."
             }
             descartarImagenTemporalUseCase(fotoLocal)
@@ -283,8 +306,12 @@ class FormViewModel @Inject constructor(
     /** Edición: si hay foto nueva se sube primero; si falla, no se guarda nada y se puede reintentar. */
     private suspend fun guardarEdicion(receta: Receta, actual: FormUiState) {
         val cambio: CambioImagen = if (actual.imagenLocal != null) {
-            val img = imagenRepository.subir(receta.id, actual.imagenLocal).getOrElse { e ->
-                _uiState.update { it.copy(guardando = false, error = e.message) }
+            val img = subirImagenRecetaUseCase(receta.id, actual.imagenLocal).getOrElse { e ->
+                if (e is UnauthorizedException) {
+                    manejarSesionExpirada(e.message)
+                } else {
+                    _uiState.update { it.copy(guardando = false, error = e.message) }
+                }
                 return
             }
             CambioImagen.Establecer(img.url, img.publicId)
@@ -294,12 +321,30 @@ class FormViewModel @Inject constructor(
             CambioImagen.Mantener
         }
 
-        recetaRepository.actualizar(receta, cambio)
+        actualizarRecetaUseCase(receta, cambio)
             .onSuccess {
                 actual.imagenLocal?.let(descartarImagenTemporalUseCase::invoke)
                 _uiState.update { it.copy(guardando = false, guardado = true, mensajeExito = "Receta actualizada") }
             }
-            .onFailure { e -> _uiState.update { it.copy(guardando = false, error = e.message) } }
+            .onFailure { e ->
+                if (e is UnauthorizedException) {
+                    manejarSesionExpirada(e.message)
+                } else {
+                    _uiState.update { it.copy(guardando = false, error = e.message) }
+                }
+            }
+    }
+
+    private fun manejarSesionExpirada(mensaje: String?) {
+        cerrarSesionUseCase()
+        _uiState.update {
+            it.copy(
+                cargando = false,
+                guardando = false,
+                sesionExpirada = true,
+                error = mensaje ?: "Tu sesión expiró. Inicia sesión de nuevo.",
+            )
+        }
     }
 
     // ---- validación -------------------------------------------------------

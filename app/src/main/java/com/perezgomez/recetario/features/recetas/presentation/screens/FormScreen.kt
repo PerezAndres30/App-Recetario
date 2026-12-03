@@ -88,6 +88,7 @@ fun FormScreen(
     viewModel: FormViewModel,
     onVolver: () -> Unit,
     onGuardado: (String) -> Unit,
+    onSesionExpirada: () -> Unit = onVolver,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -106,6 +107,10 @@ fun FormScreen(
 
     LaunchedEffect(state.guardado) {
         if (state.guardado) onGuardado(state.mensajeExito)
+    }
+
+    LaunchedEffect(state.sesionExpirada) {
+        if (state.sesionExpirada) onSesionExpirada()
     }
 
     FormContent(

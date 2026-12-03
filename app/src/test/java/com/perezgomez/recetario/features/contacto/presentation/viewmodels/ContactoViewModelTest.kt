@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.features.contacto.presentation.viewmodels
 
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
+import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.contacto.data.repositories.PendingRemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalContactoDirecto
@@ -35,7 +36,7 @@ class ContactoViewModelTest {
     ): ContactoViewModel {
         val validador = ValidarFormularioContactoUseCase()
         return ContactoViewModel(
-            authRepository = FakeAuthRepository(usuario),
+            obtenerSesionActualUseCase = ObtenerSesionActualUseCase(FakeAuthRepository(usuario)),
             obtenerCanalesContactoUseCase = ObtenerCanalesContactoUseCase(repo),
             validarFormularioContactoUseCase = validador,
             enviarMensajeContactoUseCase = EnviarMensajeContactoUseCase(validador, repo),
