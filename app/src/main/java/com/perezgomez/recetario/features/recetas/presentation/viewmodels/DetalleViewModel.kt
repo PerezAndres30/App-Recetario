@@ -13,6 +13,7 @@ import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCas
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.RefrescarEstadoSeguimientoUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.features.recetas.domain.tts.RecetaTtsService
@@ -43,6 +44,7 @@ class DetalleViewModel @Inject constructor(
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
     private val eliminarRecetaPropiaUseCase: EliminarRecetaPropiaUseCase,
     private val observarEstadoSeguimientoUseCase: ObservarEstadoSeguimientoUseCase,
+    private val refrescarEstadoSeguimientoUseCase: RefrescarEstadoSeguimientoUseCase,
     private val seguirCocineroUseCase: SeguirCocineroUseCase,
     private val dejarDeSeguirCocineroUseCase: DejarDeSeguirCocineroUseCase,
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
@@ -143,6 +145,7 @@ class DetalleViewModel @Inject constructor(
                         )
                     }
                     asegurarObservacionSeguimiento(receta, sesionActiva)
+                    refrescarSeguimientoSiAplica(receta, sesionActiva)
                 }
                 .onFailure { e ->
                     if (e is UnauthorizedException) {
@@ -493,10 +496,23 @@ class DetalleViewModel @Inject constructor(
             cocineroId = autorId,
             nombreAutor = nombreAutor,
             puedeSeguir = puedeSeguir,
-            siguiendo = if (!puedeSeguir || cambioAutor) false else previo.siguiendo,
+            siguiendo = when {
+                !puedeSeguir -> false
+                cambioAutor -> receta.siguiendoAutor
+                else -> previo.siguiendo
+            },
             esSimulado = if (!puedeSeguir || cambioAutor) false else previo.esSimulado,
             error = if (cambioAutor) null else previo.error,
         )
+    }
+
+    private fun refrescarSeguimientoSiAplica(receta: Receta, sesionActiva: Boolean) {
+        val autorId = receta.autorId?.takeIf { it.isNotBlank() } ?: return
+        val esMismoUsuario = receta.esPropia || obtenerSesionActualUseCase().usuario?.id == autorId
+        if (!sesionActiva || esMismoUsuario) return
+        viewModelScope.launch {
+            refrescarEstadoSeguimientoUseCase(autorId)
+        }
     }
 
     private fun asegurarObservacionSeguimiento(receta: Receta, sesionActiva: Boolean) {
