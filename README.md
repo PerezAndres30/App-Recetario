@@ -69,7 +69,7 @@ https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/
 ```
 
 Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma Cloudinary):
-- Autenticación y perfil: `POST /register`, `POST /login`, `GET /users/me` (`Authorization: Bearer <jwt>` y token anónimo de visitante para migración de likes).
+- Autenticación y perfil: `POST /register` (envía `{ nombre, correo, contrasena, rol }` con `"EXPLORADOR"` o `"COCINERO"` y toma el rol devuelto por el servidor como fuente de verdad), `POST /login`, `GET /users/me` (`Authorization: Bearer <jwt>` y token anónimo de visitante para migración de likes).
 - Recetas y social: `GET /recetas`, `GET /recetas/mias`, `GET /recetas/{id}`, `POST /recetas`, `PUT /recetas/{id}`, `DELETE /recetas/{id}`, `POST /recetas/{id}/imagen-firma`, `POST/DELETE /recetas/{id}/like`, `GET /favoritos`, `POST/DELETE /favoritos/{id}` (con campos oficiales `autorId`, `autorNombre` y `siguiendoAutor`).
 - Seguimiento de cocineros (`FollowApiService` + `RemoteFollowRepository`): `POST /cocineros/{autorId}/seguir`, `DELETE /cocineros/{autorId}/seguir`, `GET /cocineros/{autorId}/seguimiento`, `GET /seguidos` (todos requieren `Authorization: Bearer <jwt>` según `Api_Recetario/main`).
 - Dispositivos FCM (`DispositivoFcmApiService` + `RemoteDispositivoFcmRepository`): `POST /devices` (`{ token, plataforma: "ANDROID" }`) y `DELETE /devices` (`?token=...`), ambos con `Authorization: Bearer <jwt>` (`COCINERO` y `EXPLORADOR`; visitantes anónimos reciben `401`).
@@ -82,21 +82,24 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
 
 ## Funcionalidades Implementadas
 
-### Matriz de Permisos por Rol (Decisión Definitiva)
+### Matriz de Permisos por Rol (Alineada con `Api_Recetario/main`)
 
 | Funcionalidad | Visitante (sin registro) | `EXPLORADOR` (autenticado) | `COCINERO` (autenticado) |
 |---|:---:|:---:|:---:|
+| Registro explícito con elección de rol (`POST /register`) | No aplica (acceso anónimo) | **Sí** (elige `EXPLORADOR`) | **Sí** (elige `COCINERO`) |
+| Navegación inicial y barra inferior | `Bienvenida` → `Explorar` (sin barra inferior) | `Explorar` (`Explorar` + `Favoritos`) | `Mis recetas` (`Explorar` + `Mis recetas` + `Favoritos`) |
 | Explorar catálogo público y detalle de recetas (online y offline Room) | Sí | Sí | Sí |
 | Dar / quitar *Me gusta* (Likes) | Sí | Sí | Sí |
 | Lectura paso a paso por voz (TTS), comandos de voz y temporizador | Sí | Sí | Sí |
-| Contáctame (formulario `POST /contact` + Correo, Teléfono, WhatsApp) | Sí | Sí | Sí |
+| Contáctame (`POST /contact` + Correo, Teléfono, WhatsApp) y etiqueta de sesión | Sí (`ACCESO VISITANTE`) | Sí (`SESIÓN DE EXPLORADOR`) | Sí (`SESIÓN DE COCINERO`) |
 | Guardar y consultar Favoritos privados | No | Sí | Sí |
 | Seguir y dejar de seguir cocineros (`POST/DELETE /cocineros/{autorId}/seguir`) | **No** (botón oculto, 0 peticiones) | **Sí** | **Sí** |
 | Registro de dispositivo FCM (`POST/DELETE /devices`) y notificaciones de seguimiento | **No** (bloqueado en dominio/repo/push) | **Sí** | **Sí** |
-| Crear, editar y eliminar recetas propias (`Mis recetas` y cámara/galería) | No | No | **Sí** |
+| Crear, editar y eliminar recetas propias (`Mis recetas`, FAB `Nueva receta`, `Editar`/`Eliminar` y cámara/galería) | No | **No** (controles ocultos y bloqueados en dominio/navegación) | **Sí** (solo en recetas propias) |
 
 ### Operativas contra la API real y Room offline-first
-- **Roles Visitante, Explorador y Cocinero:** los visitantes sin registro conservan exploración pública, detalle, likes, TTS/voz/temporizador, caché offline y Contáctame, sin acceso a seguimiento ni notificaciones de seguimiento; `EXPLORADOR` añade favoritos, seguimiento y notificaciones push; `COCINERO` añade gestión CRUD completa de recetas propias.
+- **Registro con selección explícita de rol y control de permisos:** `RegisterScreen` exige elegir el tipo de cuenta (**Explorador**: descubre recetas, guarda favoritos y sigue cocineros; **Cocinero**: además de explorar, puede publicar y gestionar sus propias recetas) y envía `rol` (`EXPLORADOR` o `COCINERO`) en `POST /register`, conservando el rol devuelto por el servidor como fuente de verdad. En `RolUsuario.fromRaw()`, los valores ausentes/en blanco heredados mantienen compatibilidad (`COCINERO`), mientras que cualquier valor desconocido no vacío aplica principio de mínimo privilegio (`EXPLORADOR`).
+- **Roles Visitante, Explorador y Cocinero:** los visitantes sin registro conservan exploración pública, detalle, likes, TTS/voz/temporizador, caché offline y Contáctame, sin acceso a seguimiento ni notificaciones de seguimiento; `EXPLORADOR` inicia directamente en `Explorar` con `Favoritos`, seguimiento y notificaciones push (sin `Mis recetas`, `Nueva receta`, `Editar` ni `Eliminar`); `COCINERO` inicia en `Mis recetas` con gestión CRUD completa de recetas propias.
 - **Autenticación persistente:** registro, inicio de sesión, conservación de sesión al reabrir la app y cierre de sesión con limpieza de pila de navegación.
 - **CRUD de recetas con fotografía:** formulario unificado de creación/edición con captura por cámara (`FileProvider`) o selección desde galería (`PickVisualMedia`), compresión JPEG con corrección EXIF y subida firmada a Cloudinary.
 - **Likes y Favoritos:** likes públicos para visitantes y registrados, favoritos privados sincronizados con el servidor y reflejados en Room tras confirmación.
@@ -123,9 +126,9 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
    - **Política definitiva de permisos:** únicamente usuarios autenticados con rol `EXPLORADOR` o `COCINERO` pueden seguir/dejar de seguir cocineros. Para **Visitantes sin registro**, el botón de seguimiento permanece oculto en `DetalleScreen` y no se emite ninguna solicitud de seguimiento (`0` peticiones en `DetalleViewModel`, casos de uso y `RemoteFollowRepository`).
    - **Bloqueo AWS:** las 4 rutas de seguimiento devolvieron `404 Not Found` en el despliegue actual de AWS (requiere `sam build && sam deploy` desde `Api_Recetario/main`).
 
-2. **Perfil y Roles (`GET /users/me`) — Integrado en Android, pendiente de redespliegue en AWS:**
-   - **Android:** integrado en `AuthApiService.obtenerPerfil()`, `AuthRepositoryImpl.sincronizarPerfil()`, `SincronizarPerfilUseCase`, `RolUsuario` (`COCINERO` / `EXPLORADOR`) y `UsuarioDto` tolerante a `nombre`/`correo` nulos.
-   - **Bloqueo AWS:** `GET /users/me` devolvió `404 Not Found` en el despliegue actual de AWS.
+2. **Perfil y Roles (`POST /register` con `rol` + `GET /users/me`) — Alineado en Android, pendiente de redespliegue en AWS:**
+   - **Android:** selector explícito obligatorio (`EXPLORADOR` / `COCINERO`) en `RegisterScreen`, envío de `rol` en `POST /register`, rol devuelto por el servidor como fuente de verdad, sincronización de perfil con `GET /users/me` (`SincronizarPerfilUseCase`), navegación inicial diferenciada por rol, ocultación de `Mis recetas`/`Nueva receta`/`Editar`/`Eliminar` para `EXPLORADOR`, etiquetas de sesión diferenciadas en `Contáctame` y mapeo de mínimo privilegio en `RolUsuario.fromRaw()`.
+   - **Bloqueo AWS:** `GET /users/me` devuelve `404 Not Found` y `POST /register` devuelve `500 Internal Server Error` en el despliegue actual de AWS hasta redesplegar `Api_Recetario/main`.
 
 3. **Pantalla Contáctame (`POST /contact` + Canales directos oficiales) — Completo en Android, formulario pendiente de redespliegue en AWS:**
    - **Android (canales directos activos para Visitante, Explorador y Cocinero):** configurados en `RemoteContactoRepository.CANALES_OFICIALES` y listos mediante Android Intents con manejo de `ActivityNotFoundException`:
@@ -176,13 +179,13 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
 
 # Ejecución de pruebas instrumentadas en emulador conectado (HiltTestRunner)
 adb shell am instrument -w -r `
-  -e class com.perezgomez.recetario.FcmInstrumentedTest,com.perezgomez.recetario.ContactoInstrumentedTest,com.perezgomez.recetario.HardwareStorageInstrumentedTest,com.perezgomez.recetario.FollowInstrumentedTest,com.perezgomez.recetario.RecetarioDatabaseRoomTest,com.perezgomez.recetario.OfflineRoomTtsInstrumentedTest,com.perezgomez.recetario.RecetarioInstrumentedTest `
+  -e class com.perezgomez.recetario.RolesPermisosInstrumentedTest,com.perezgomez.recetario.FollowInstrumentedTest,com.perezgomez.recetario.FcmInstrumentedTest,com.perezgomez.recetario.ContactoInstrumentedTest,com.perezgomez.recetario.HardwareStorageInstrumentedTest,com.perezgomez.recetario.RecetarioDatabaseRoomTest,com.perezgomez.recetario.OfflineRoomTtsInstrumentedTest,com.perezgomez.recetario.RecetarioInstrumentedTest `
   com.perezgomez.recetario.test/com.perezgomez.recetario.HiltTestRunner
 ```
 
 ### Cobertura de pruebas verificada
-- **Unitarias y de contrato HTTP simuladas (`src/test` — 206 pruebas en 28 suites, 0 fallos):** validadores, `RolUsuario` (`puedeGestionarRecetas`, `puedeSeguirCocineros`, `puedeRecibirNotificacionesSeguimiento`), `ApiCaller` (401/403), `RecetaRepositoryImpl`, `RemoteFollowRepository`, `RemoteDispositivoFcmRepository` (`POST/DELETE /devices`, deduplicación, cambio de cuenta, `onNewToken`, visitante, reintentos y `401`), `FcmNotificacionesUseCasesTest` (parser de payloads oficiales, supresión de push para visitantes, deduplicación con WorkManager, `NotificacionNavBus` y `FcmSesionViewModel`), `RemoteContactoRepository`, mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones locales, almacenamiento temporal de fotos, casos de uso y ViewModels.
+- **Unitarias y de contrato HTTP simuladas (`src/test` — 212 pruebas en 29 suites, 0 fallos):** validadores, `RolUsuario` (`fromRaw` compatible con legado y mínimo privilegio, `puedeGestionarRecetas`, `puedeSeguirCocineros`, `puedeRecibirNotificacionesSeguimiento`), `RegisterRoleAndPermissionsTest` (selección obligatoria de rol, registro con `EXPLORADOR` y `COCINERO`, verificación de JSON real enviado en `POST /register` con Retrofit 3 + OkHttp, conservación del rol del servidor como fuente de verdad), `ApiCaller` (401/403), `RecetaRepositoryImpl`, `RemoteFollowRepository`, `RemoteDispositivoFcmRepository` (`POST/DELETE /devices`, deduplicación, cambio de cuenta, `onNewToken`, visitante, reintentos y `401`), `FcmNotificacionesUseCasesTest` (parser de payloads oficiales, supresión de push para visitantes, deduplicación con WorkManager, `NotificacionNavBus` y `FcmSesionViewModel`), `RemoteContactoRepository`, mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones locales, almacenamiento temporal de fotos, casos de uso y ViewModels (`HomeViewModel`, `DetalleViewModel`, `ContactoViewModel`, `RegisterViewModel`).
 - **Análisis estático (`lintDebug`):** 0 errores.
-- **Instrumentadas en `Pixel_8_API35` (`src/androidTest` — 24 pruebas en 7 suites, 0 fallos):**
+- **Instrumentadas en `Pixel_8_API35` (`src/androidTest` — 26 pruebas en 8 suites, 0 fallos):**
   - *Verificaciones reales de dispositivo/SDK:* inicialización real de `FirebaseApp` desde `app/google-services.json`, generación real de token FCM contra Firebase desde el emulador (sin exponerlo en logs), creación real de canales (`nuevas_recetas`, `likes`, `recomendaciones`), supresión de push de seguimiento para visitantes y publicación real en `NotificationManager.activeNotifications` para usuarios autenticados con permiso `POST_NOTIFICATIONS`, SQLite Room real con migraciones `v1→v3` y `v2→v3`, almacenamiento `FileProvider` y TTS nativo.
-  - *Verificaciones UI/E2E con repositorios fake inyectados por Hilt:* navegación deep-link desde notificación en app cerrada y abierta (`onNewIntent`), registro/desasociación FCM al cerrar sesión, flujo offline + reconexión, matriz de permisos (Visitante sin botón ni peticiones de seguimiento, `EXPLORADOR` y `COCINERO` con seguimiento activo), CRUD/Likes/Favoritos y Contáctame con Intents oficiales.
+  - *Verificaciones UI/E2E con repositorios fake inyectados por Hilt:* `RolesPermisosInstrumentedTest` (selector obligatorio en `RegisterScreen`, registro de `EXPLORADOR` y `COCINERO`, inicio directo por rol, ocultación de `Mis recetas`/`Nueva receta`/`Editar`/`Eliminar` para `EXPLORADOR`, etiquetas de sesión en `Contáctame` y preservación de flujo público de Visitante), navegación deep-link desde notificación en app cerrada y abierta (`onNewIntent`), registro/desasociación FCM al cerrar sesión, flujo offline + reconexión, matriz de permisos de seguimiento, CRUD/Likes/Favoritos y Contáctame con Intents oficiales.
