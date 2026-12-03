@@ -43,32 +43,46 @@ class AndroidProcesadorImagen @Inject constructor(
             val decodificada = resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opciones) }
                 ?: return@withContext Result.failure(AppException("No se pudo leer la imagen elegida."))
 
-            // 2) Corregir rotación (las fotos de cámara suelen venir "acostadas" con una marca EXIF).
-            val orientacion = resolver.openInputStream(uri)?.use {
-                ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-            } ?: ExifInterface.ORIENTATION_NORMAL
-            val rotada = aplicarOrientacion(decodificada, orientacion)
+            var rotada: Bitmap? = null
+            var finalBitmap: Bitmap? = null
+            try {
+                // 2) Corregir rotación (las fotos de cámara suelen venir "acostadas" con una marca EXIF).
+                val orientacion = resolver.openInputStream(uri)?.use {
+                    ExifInterface(it).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+                } ?: ExifInterface.ORIENTATION_NORMAL
+                rotada = aplicarOrientacion(decodificada, orientacion)
 
-            // 3) Ajuste final a 1600 px de lado largo y fondo blanco (JPEG no tiene transparencia).
-            val escala = minOf(1f, ProcesadorImagen.LADO_MAXIMO_PX.toFloat() / maxOf(rotada.width, rotada.height))
-            val ancho = (rotada.width * escala).toInt().coerceAtLeast(1)
-            val alto = (rotada.height * escala).toInt().coerceAtLeast(1)
-            val final = Bitmap.createBitmap(ancho, alto, Bitmap.Config.ARGB_8888)
-            Canvas(final).apply {
-                drawColor(Color.WHITE)
-                drawBitmap(rotada, null, android.graphics.Rect(0, 0, ancho, alto), null)
+                // 3) Ajuste final a 1600 px de lado largo y fondo blanco (JPEG no tiene transparencia).
+                val escala = minOf(1f, ProcesadorImagen.LADO_MAXIMO_PX.toFloat() / maxOf(rotada.width, rotada.height))
+                val ancho = (rotada.width * escala).toInt().coerceAtLeast(1)
+                val alto = (rotada.height * escala).toInt().coerceAtLeast(1)
+                finalBitmap = Bitmap.createBitmap(ancho, alto, Bitmap.Config.ARGB_8888)
+                Canvas(finalBitmap).apply {
+                    drawColor(Color.WHITE)
+                    drawBitmap(rotada, null, android.graphics.Rect(0, 0, ancho, alto), null)
+                }
+
+                // 4) Guardar como JPEG en caché.
+                val carpeta = File(context.cacheDir, "fotos").apply { mkdirs() }
+                val archivo = File(carpeta, "subir-${UUID.randomUUID()}.jpg")
+                val comprimida = FileOutputStream(archivo).use {
+                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, ProcesadorImagen.CALIDAD_JPEG, it)
+                }
+                if (!comprimida || archivo.length() <= 0L) {
+                    archivo.delete()
+                    return@withContext Result.failure(AppException("No se pudo guardar la foto en almacenamiento local."))
+                }
+
+                if (archivo.length() > ProcesadorImagen.BYTES_MAXIMOS) {
+                    archivo.delete()
+                    return@withContext Result.failure(AppException("La foto es demasiado pesada. Elige otra."))
+                }
+                Result.success(ImagenLista(ruta = archivo.absolutePath, bytes = archivo.length()))
+            } finally {
+                if (finalBitmap != null && !finalBitmap.isRecycled) finalBitmap.recycle()
+                if (rotada != null && rotada !== decodificada && !rotada.isRecycled) rotada.recycle()
+                if (!decodificada.isRecycled) decodificada.recycle()
             }
-
-            // 4) Guardar como JPEG en caché.
-            val carpeta = File(context.cacheDir, "fotos").apply { mkdirs() }
-            val archivo = File(carpeta, "subir-${UUID.randomUUID()}.jpg")
-            FileOutputStream(archivo).use { final.compress(Bitmap.CompressFormat.JPEG, ProcesadorImagen.CALIDAD_JPEG, it) }
-
-            if (archivo.length() > ProcesadorImagen.BYTES_MAXIMOS) {
-                archivo.delete()
-                return@withContext Result.failure(AppException("La foto es demasiado pesada. Elige otra."))
-            }
-            Result.success(ImagenLista(ruta = archivo.absolutePath, bytes = archivo.length()))
         } catch (e: CancellationException) {
             throw e
         } catch (e: OutOfMemoryError) {

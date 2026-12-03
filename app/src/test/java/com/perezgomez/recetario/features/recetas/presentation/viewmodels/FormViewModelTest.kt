@@ -1,12 +1,16 @@
 package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
 import androidx.lifecycle.SavedStateHandle
+import com.perezgomez.recetario.core.hardware.storage.domain.PrepararCapturaFotoUseCase
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
+import com.perezgomez.recetario.features.recetas.domain.usecases.DescartarImagenTemporalUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.PrepararImagenRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.IngredienteForm
+import com.perezgomez.recetario.util.FakeAlmacenTemporalFotos
 import com.perezgomez.recetario.util.FakeAuthRepository
 import com.perezgomez.recetario.util.FakeImagenRepository
 import com.perezgomez.recetario.util.FakeProcesadorImagen
@@ -33,6 +37,21 @@ class FormViewModelTest {
     private lateinit var authRepository: FakeAuthRepository
     private lateinit var imagenRepository: FakeImagenRepository
     private lateinit var procesadorImagen: FakeProcesadorImagen
+    private lateinit var almacenTemporalFotos: FakeAlmacenTemporalFotos
+
+    private fun crearViewModel(
+        auth: FakeAuthRepository = authRepository,
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    ) = FormViewModel(
+        recetaRepository = recetaRepository,
+        authRepository = auth,
+        imagenRepository = imagenRepository,
+        prepararImagenRecetaUseCase = PrepararImagenRecetaUseCase(procesadorImagen),
+        descartarImagenTemporalUseCase = DescartarImagenTemporalUseCase(procesadorImagen),
+        prepararCapturaFotoUseCase = PrepararCapturaFotoUseCase(almacenTemporalFotos),
+        almacenTemporalFotos = almacenTemporalFotos,
+        savedStateHandle = savedStateHandle,
+    )
 
     private val recetaExistente = Receta(
         id = "receta-42",
@@ -52,18 +71,13 @@ class FormViewModelTest {
         recetaRepository = FakeRecetaRepository()
         imagenRepository = FakeImagenRepository()
         procesadorImagen = FakeProcesadorImagen()
+        almacenTemporalFotos = FakeAlmacenTemporalFotos()
         authRepository = FakeAuthRepository(Usuario("user-1", "Chef Ivan", "ivan@test.com"))
     }
 
     @Test
     fun modoCreacion_inicializaEstadoVacioYNoEdicion() {
-        val viewModel = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(),
-        )
+        val viewModel = crearViewModel()
 
         val state = viewModel.uiState.value
         assertFalse(state.esEdicion)
@@ -79,13 +93,7 @@ class FormViewModelTest {
     fun modoEdicion_precargaDatosDeRecetaExistente() = runTest {
         recetaRepository.recetas.add(recetaExistente)
 
-        val viewModel = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")),
-        )
+        val viewModel = crearViewModel(savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")))
 
         assertTrue(viewModel.uiState.value.esEdicion)
 
@@ -105,13 +113,7 @@ class FormViewModelTest {
 
     @Test
     fun onGuardar_conCamposVacios_muestraErroresYNoLlamaRepositorio() = runTest {
-        val viewModel = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(),
-        )
+        val viewModel = crearViewModel()
 
         viewModel.onGuardar()
 
@@ -127,13 +129,7 @@ class FormViewModelTest {
     @Test
     fun onGuardar_sinAutenticacion_muestraErrorYNoLlamaRepositorio() = runTest {
         val authSinSesion = FakeAuthRepository(null)
-        val viewModel = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authSinSesion,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(),
-        )
+        val viewModel = crearViewModel(auth = authSinSesion)
 
         viewModel.onTituloChange("Platillo")
         viewModel.onCategoriaChange("comida")
@@ -154,13 +150,7 @@ class FormViewModelTest {
 
     @Test
     fun onGuardar_bloqueaGuardadosDuplicadosMientrasGuarda() = runTest {
-        val viewModel = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(),
-        )
+        val viewModel = crearViewModel()
 
         viewModel.onTituloChange("Ensalada César")
         viewModel.onCategoriaChange("comida")
@@ -187,13 +177,7 @@ class FormViewModelTest {
     fun onGuardar_enModoEdicion_llamaActualizarYMensajeEsRecetaActualizada() = runTest {
         recetaRepository.recetas.add(recetaExistente)
 
-        val viewModel = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")),
-        )
+        val viewModel = crearViewModel(savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")))
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
         viewModel.onTituloChange("Tacos al Pastor Especiales")
@@ -211,13 +195,7 @@ class FormViewModelTest {
 
     @Test
     fun gestionDeIngredientesYPasos_agregarYQuitarModificaListas() {
-        val viewModel = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(),
-        )
+        val viewModel = crearViewModel()
 
         viewModel.onAgregarIngrediente()
         assertEquals(2, viewModel.uiState.value.ingredientes.size)
@@ -249,13 +227,7 @@ class FormViewModelTest {
     // ---- fotos ------------------------------------------------------------
 
     private fun nuevaConDatosValidos(): FormViewModel {
-        val vm = FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(),
-        )
+        val vm = crearViewModel()
         vm.onTituloChange("Sopa")
         vm.onCategoriaChange("comida")
         vm.onTiempoChange("10")
@@ -337,13 +309,7 @@ class FormViewModelTest {
                 imagenPublicId = if (conFoto) "recetario/recetas/receta-42" else null,
             ),
         )
-        return FormViewModel(
-            recetaRepository = recetaRepository,
-            authRepository = authRepository,
-            imagenRepository = imagenRepository,
-            procesadorImagen = procesadorImagen,
-            savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")),
-        )
+        return crearViewModel(savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")))
     }
 
     @Test
@@ -402,5 +368,56 @@ class FormViewModelTest {
         assertFalse(vm.uiState.value.guardando)
         assertNotNull(vm.uiState.value.error)
         assertNotNull(vm.uiState.value.imagenLocal)
+    }
+
+    // ---- auditoría de cámara y limpieza de temporales ---------------------
+
+    @Test
+    fun capturaCamara_cancelada_eliminaArchivoTemporalSinError() = runTest {
+        val vm = nuevaConDatosValidos()
+        val uri = vm.onSolicitarCapturaCamara()
+        assertNotNull(uri)
+        assertEquals(1, almacenTemporalFotos.archivosCreados.size)
+
+        vm.onResultadoCapturaCamara(tomada = false, uriCaptura = uri)
+
+        assertEquals(listOf("/cache/fotos/camara-1.jpg"), almacenTemporalFotos.archivosEliminados)
+        assertEquals(null, vm.uiState.value.error)
+        assertEquals(null, vm.uiState.value.imagenLocal)
+    }
+
+    @Test
+    fun capturaCamara_exitosa_procesaYDepuraArchivoCrudoOriginal() = runTest {
+        val vm = nuevaConDatosValidos()
+        val uri = vm.onSolicitarCapturaCamara()
+        assertNotNull(uri)
+
+        vm.onResultadoCapturaCamara(tomada = true, uriCaptura = uri)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertNotNull(vm.uiState.value.imagenLocal)
+        assertEquals(listOf("/cache/fotos/camara-1.jpg"), almacenTemporalFotos.archivosEliminados)
+    }
+
+    @Test
+    fun capturaCamara_falloAlAbrir_eliminaTemporalYMuestraMensaje() {
+        val vm = nuevaConDatosValidos()
+        assertNotNull(vm.onSolicitarCapturaCamara())
+
+        vm.onFalloAbrirCamara("No se encontró una aplicación de cámara disponible.")
+
+        assertEquals(listOf("/cache/fotos/camara-1.jpg"), almacenTemporalFotos.archivosEliminados)
+        assertEquals("No se encontró una aplicación de cámara disponible.", vm.uiState.value.error)
+    }
+
+    @Test
+    fun capturaCamara_errorAlCrearDestino_devuelveNullYMuestraError() {
+        almacenTemporalFotos.deberiaFallarCrear = true
+        val vm = nuevaConDatosValidos()
+
+        val uri = vm.onSolicitarCapturaCamara()
+
+        assertEquals(null, uri)
+        assertNotNull(vm.uiState.value.error)
     }
 }

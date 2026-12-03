@@ -6,6 +6,21 @@
     <!-- Android 13+: permiso para mostrar notificaciones en la barra del teléfono. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- La cámara es opcional: permite fotografiar recetas sin impedir instalar en dispositivos sin cámara. -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+
+    <!-- Visibilidad explícita de servicios del sistema en Android 11+ (TTS y cámara del sistema). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".RecetarioApp"
         android:allowBackup="false"

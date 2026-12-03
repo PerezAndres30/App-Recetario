@@ -2,6 +2,8 @@ package com.perezgomez.recetario.util
 
 import com.perezgomez.recetario.core.domain.error.AppException
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
+import com.perezgomez.recetario.core.hardware.storage.domain.AlmacenTemporalFotos
+import com.perezgomez.recetario.core.hardware.storage.domain.CapturaFotoTemporal
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEngine
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEventListener
 import com.perezgomez.recetario.core.network.ObservadorConectividad
@@ -648,4 +650,31 @@ class FakeRecetaDao : RecetaDao {
             snap.copy(recetas = retenidas, estados = estadosValidos)
         }
     }
+}
+
+class FakeAlmacenTemporalFotos : AlmacenTemporalFotos {
+    var deberiaFallarCrear = false
+    var eliminadosPorLimpieza = 0
+    val archivosCreados = mutableListOf<CapturaFotoTemporal>()
+    val archivosEliminados = mutableListOf<String>()
+    private var secuencia = 0
+
+    override fun crearDestinoCapturaCamara(): Result<CapturaFotoTemporal> {
+        if (deberiaFallarCrear) {
+            return Result.failure(AppException("No se pudo preparar el archivo local para la cámara."))
+        }
+        val num = ++secuencia
+        val destino = CapturaFotoTemporal(
+            uri = "content://com.perezgomez.recetario.fileprovider/fotos/camara-$num.jpg",
+            rutaArchivo = "/cache/fotos/camara-$num.jpg",
+        )
+        archivosCreados.add(destino)
+        return Result.success(destino)
+    }
+
+    override fun eliminarArchivo(rutaArchivo: String) {
+        if (rutaArchivo.isNotBlank()) archivosEliminados.add(rutaArchivo)
+    }
+
+    override fun limpiarTemporalesObsoletos(antiguedadMaximaMs: Long): Int = eliminadosPorLimpieza
 }

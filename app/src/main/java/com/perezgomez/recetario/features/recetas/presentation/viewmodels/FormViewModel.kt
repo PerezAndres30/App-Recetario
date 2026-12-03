@@ -4,14 +4,17 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.validation.Validadores
+import com.perezgomez.recetario.core.hardware.storage.domain.AlmacenTemporalFotos
+import com.perezgomez.recetario.core.hardware.storage.domain.PrepararCapturaFotoUseCase
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
-import com.perezgomez.recetario.features.recetas.domain.imagen.ProcesadorImagen
 import com.perezgomez.recetario.features.recetas.domain.repositories.ImagenRepository
 import com.perezgomez.recetario.features.recetas.domain.repositories.RecetaRepository
+import com.perezgomez.recetario.features.recetas.domain.usecases.DescartarImagenTemporalUseCase
+import com.perezgomez.recetario.features.recetas.domain.usecases.PrepararImagenRecetaUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.FormErrores
 import com.perezgomez.recetario.features.recetas.presentation.screens.FormUiState
 import com.perezgomez.recetario.features.recetas.presentation.screens.IngredienteForm
@@ -29,13 +32,21 @@ class FormViewModel @Inject constructor(
     private val recetaRepository: RecetaRepository,
     private val authRepository: AuthRepository,
     private val imagenRepository: ImagenRepository,
-    private val procesadorImagen: ProcesadorImagen,
-    savedStateHandle: SavedStateHandle,
+    private val prepararImagenRecetaUseCase: PrepararImagenRecetaUseCase,
+    private val descartarImagenTemporalUseCase: DescartarImagenTemporalUseCase,
+    private val prepararCapturaFotoUseCase: PrepararCapturaFotoUseCase,
+    private val almacenTemporalFotos: AlmacenTemporalFotos,
+    private val savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
     private val recetaId: String? = savedStateHandle[Rutas.ARG_ID]
     private var creadaEn: String = ""
     private var imagenOriginalUrl: String? = null
+    private var rutaCapturaCamaraPendiente: String?
+        get() = savedStateHandle[KEY_RUTA_CAMARA_PENDIENTE]
+        set(value) {
+            savedStateHandle[KEY_RUTA_CAMARA_PENDIENTE] = value
+        }
 
     private val _uiState = MutableStateFlow(
         FormUiState(esEdicion = recetaId != null, cargando = recetaId != null),
@@ -129,32 +140,89 @@ class FormViewModel @Inject constructor(
 
     // ---- foto -------------------------------------------------------------
 
+    /**
+     * Solicita a la capa de dominio/almacenamiento un archivo temporal y su URI segura
+     * para lanzar la cámara del sistema sin acoplar la UI a `File` ni `FileProvider`.
+     */
+    fun onSolicitarCapturaCamara(): String? {
+        if (_uiState.value.procesandoImagen || _uiState.value.guardando) return null
+        limpiarCapturaCamaraPendiente()
+        return prepararCapturaFotoUseCase().fold(
+            onSuccess = { destino ->
+                rutaCapturaCamaraPendiente = destino.rutaArchivo
+                _uiState.update { it.copy(error = null) }
+                destino.uri
+            },
+            onFailure = { e ->
+                _uiState.update {
+                    it.copy(error = e.message ?: "No se pudo preparar la cámara en este dispositivo.")
+                }
+                null
+            },
+        )
+    }
+
+    /** Limpia el archivo temporal si la cámara falló al abrirse (p. ej. sin app de cámara o permiso). */
+    fun onFalloAbrirCamara(mensaje: String) {
+        limpiarCapturaCamaraPendiente()
+        _uiState.update { it.copy(error = mensaje) }
+    }
+
+    /**
+     * Procesa el resultado de la cámara:
+     * - Si el usuario canceló (`tomada == false`), elimina el archivo temporal sin error.
+     * - Si se tomó la foto, la comprime y elimina el archivo crudo al concluir el procesamiento.
+     */
+    fun onResultadoCapturaCamara(tomada: Boolean, uriCaptura: String?) {
+        val rutaCruda = rutaCapturaCamaraPendiente
+        rutaCapturaCamaraPendiente = null
+        if (!tomada || uriCaptura.isNullOrBlank()) {
+            if (rutaCruda != null) almacenTemporalFotos.eliminarArchivo(rutaCruda)
+            return
+        }
+        onFotoElegida(origen = uriCaptura, rutaCrudaALimpiar = rutaCruda)
+    }
+
     /** La cámara o la galería devolvieron [origen] (uri): se comprime y queda como vista previa. */
-    fun onFotoElegida(origen: String) {
-        if (_uiState.value.procesandoImagen || _uiState.value.guardando) return
+    fun onFotoElegida(origen: String, rutaCrudaALimpiar: String? = null) {
+        if (_uiState.value.procesandoImagen || _uiState.value.guardando) {
+            if (rutaCrudaALimpiar != null) almacenTemporalFotos.eliminarArchivo(rutaCrudaALimpiar)
+            return
+        }
         _uiState.update { it.copy(procesandoImagen = true, error = null) }
         viewModelScope.launch {
-            procesadorImagen.preparar(origen)
-                .onSuccess { lista ->
-                    _uiState.value.imagenLocal?.let(procesadorImagen::descartar)
-                    _uiState.update { it.copy(procesandoImagen = false, imagenLocal = lista.ruta) }
-                }
-                .onFailure { e -> _uiState.update { it.copy(procesandoImagen = false, error = e.message) } }
+            try {
+                prepararImagenRecetaUseCase(origen)
+                    .onSuccess { lista ->
+                        _uiState.value.imagenLocal?.let(descartarImagenTemporalUseCase::invoke)
+                        _uiState.update { it.copy(procesandoImagen = false, imagenLocal = lista.ruta) }
+                    }
+                    .onFailure { e -> _uiState.update { it.copy(procesandoImagen = false, error = e.message) } }
+            } finally {
+                if (rutaCrudaALimpiar != null) almacenTemporalFotos.eliminarArchivo(rutaCrudaALimpiar)
+            }
         }
     }
 
     /** Quita la foto de la vista previa: la nueva (si había) y la que ya tenía la receta. */
     fun onQuitarFoto() {
-        _uiState.value.imagenLocal?.let(procesadorImagen::descartar)
+        _uiState.value.imagenLocal?.let(descartarImagenTemporalUseCase::invoke)
         _uiState.update { it.copy(imagenLocal = null, imagenUrlActual = null) }
     }
 
     fun onFotoError(mensaje: String) = _uiState.update { it.copy(error = mensaje) }
 
+    private fun limpiarCapturaCamaraPendiente() {
+        val pendiente = rutaCapturaCamaraPendiente
+        rutaCapturaCamaraPendiente = null
+        if (pendiente != null) almacenTemporalFotos.eliminarArchivo(pendiente)
+    }
+
     override fun onCleared() {
         super.onCleared()
+        limpiarCapturaCamaraPendiente()
         // Si salió sin guardar, el archivo temporal ya no sirve.
-        if (!_uiState.value.guardado) _uiState.value.imagenLocal?.let(procesadorImagen::descartar)
+        if (!_uiState.value.guardado) _uiState.value.imagenLocal?.let(descartarImagenTemporalUseCase::invoke)
     }
 
     fun onGuardar() {
@@ -207,7 +275,7 @@ class FormViewModel @Inject constructor(
             if (subida.isFailure) {
                 mensaje = "Receta creada, pero la foto no se pudo subir. Edita la receta para intentarlo otra vez."
             }
-            procesadorImagen.descartar(fotoLocal)
+            descartarImagenTemporalUseCase(fotoLocal)
         }
         _uiState.update { it.copy(guardando = false, guardado = true, mensajeExito = mensaje) }
     }
@@ -228,7 +296,7 @@ class FormViewModel @Inject constructor(
 
         recetaRepository.actualizar(receta, cambio)
             .onSuccess {
-                actual.imagenLocal?.let(procesadorImagen::descartar)
+                actual.imagenLocal?.let(descartarImagenTemporalUseCase::invoke)
                 _uiState.update { it.copy(guardando = false, guardado = true, mensajeExito = "Receta actualizada") }
             }
             .onFailure { e -> _uiState.update { it.copy(guardando = false, error = e.message) } }
@@ -246,4 +314,8 @@ class FormViewModel @Inject constructor(
         ingredientes = if (s.ingredientes.none { it.nombre.isNotBlank() }) "Agrega al menos un ingrediente" else null,
         pasos = if (s.pasos.none { it.isNotBlank() }) "Agrega al menos un paso" else null,
     )
+
+    companion object {
+        private const val KEY_RUTA_CAMARA_PENDIENTE = "ruta_camara_pendiente"
+    }
 }
