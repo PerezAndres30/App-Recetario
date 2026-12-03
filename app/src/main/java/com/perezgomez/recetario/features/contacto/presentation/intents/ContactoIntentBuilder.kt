@@ -34,8 +34,13 @@ object ContactoIntentBuilder {
         }
 
         is AccionIntentContacto.WhatsApp -> {
+            val urlBase = "https://wa.me/${accion.numeroE164SinMas}"
             val uri = Uri.parse(
-                "https://wa.me/${accion.numeroE164SinMas}?text=${Uri.encode(accion.textoInicial)}",
+                if (accion.textoInicial.isBlank()) {
+                    urlBase
+                } else {
+                    "$urlBase?text=${Uri.encode(accion.textoInicial)}"
+                },
             )
             Intent(Intent.ACTION_VIEW, uri)
         }

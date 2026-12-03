@@ -18,15 +18,23 @@ class RemoteContactoRepository @Inject constructor(
     private val apiCaller: ApiCaller,
 ) : ContactoRepository {
 
-    override fun obtenerCanalesContacto(): CanalesContacto = CanalesContacto(
-        correoSoporte = null,
-        telefonoSoporte = null,
-        whatsappSoporte = null,
-    )
+    override fun obtenerCanalesContacto(): CanalesContacto = CANALES_OFICIALES
 
     override suspend fun enviarMensaje(solicitud: SolicitudContacto): Result<Unit> {
         return apiCaller
             .call { api.enviarMensaje(solicitud.toDto()) }
             .map { Unit }
+    }
+
+    companion object {
+        const val CORREO_SOPORTE = "alexperez071130@gmail.com"
+        const val TELEFONO_SOPORTE = "+529625996018"
+        const val WHATSAPP_SOPORTE = "+529681176457"
+
+        val CANALES_OFICIALES = CanalesContacto(
+            correoSoporte = CORREO_SOPORTE,
+            telefonoSoporte = TELEFONO_SOPORTE,
+            whatsappSoporte = WHATSAPP_SOPORTE,
+        )
     }
 }
