@@ -11,7 +11,7 @@ interface RecetaDao {
 
     @Query(
         """
-        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita
+        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita, s.siguiendoAutor
         FROM recetas r
         LEFT JOIN receta_estado_usuario s
             ON r.id = s.recetaId AND s.actorKey = :actorKey
@@ -23,7 +23,7 @@ interface RecetaDao {
 
     @Query(
         """
-        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita
+        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita, s.siguiendoAutor
         FROM recetas r
         INNER JOIN receta_estado_usuario s
             ON r.id = s.recetaId
@@ -35,7 +35,7 @@ interface RecetaDao {
 
     @Query(
         """
-        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita
+        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita, s.siguiendoAutor
         FROM recetas r
         INNER JOIN receta_estado_usuario s
             ON r.id = s.recetaId
@@ -47,7 +47,7 @@ interface RecetaDao {
 
     @Query(
         """
-        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita
+        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita, s.siguiendoAutor
         FROM recetas r
         LEFT JOIN receta_estado_usuario s
             ON r.id = s.recetaId AND s.actorKey = :actorKey
@@ -59,7 +59,7 @@ interface RecetaDao {
 
     @Query(
         """
-        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita
+        SELECT r.*, s.esPropia, s.esFavorito, s.leDiLike, s.favorita, s.siguiendoAutor
         FROM recetas r
         LEFT JOIN receta_estado_usuario s
             ON r.id = s.recetaId AND s.actorKey = :actorKey
@@ -98,6 +98,16 @@ interface RecetaDao {
 
     @Query("UPDATE recetas SET likesCount = :likesCount WHERE id = :recetaId")
     suspend fun actualizarLikesCount(recetaId: String, likesCount: Int)
+
+    @Query(
+        """
+        UPDATE receta_estado_usuario
+        SET siguiendoAutor = :siguiendo
+        WHERE actorKey = :actorKey
+          AND recetaId IN (SELECT id FROM recetas WHERE autorId = :autorId)
+        """,
+    )
+    suspend fun actualizarSiguiendoPorAutor(actorKey: String, autorId: String, siguiendo: Boolean)
 
     @Query("DELETE FROM recetas WHERE id = :id")
     suspend fun eliminarReceta(id: String)

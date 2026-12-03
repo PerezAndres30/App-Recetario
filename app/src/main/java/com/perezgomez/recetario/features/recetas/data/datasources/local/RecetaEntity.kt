@@ -72,6 +72,7 @@ data class RecetaEstadoUsuarioEntity(
     val favorita: Boolean,
     val enMisRecetas: Boolean,
     val enFavoritos: Boolean,
+    val siguiendoAutor: Boolean = false,
 )
 
 /** Proyección resultante de unir [RecetaEntity] con el estado privado del actor activo. */
@@ -81,4 +82,5 @@ data class RecetaConEstadoRow(
     val esFavorito: Boolean?,
     val leDiLike: Boolean?,
     val favorita: Boolean?,
+    val siguiendoAutor: Boolean? = null,
 )
