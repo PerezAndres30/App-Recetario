@@ -9,8 +9,8 @@ Aplicación Android nativa construida con **Kotlin**, **Jetpack Compose (Materia
 - **Lenguaje y UI:** Kotlin, Jetpack Compose (BOM), Material 3, tipografía editorial (`Fraunces` + `DM Sans`) y paleta cálida fija independiente del tema del sistema.
 - **Arquitectura:** Clean Architecture por característica (`domain` / `data` / `presentation` / `di`), MVVM con flujo unidireccional de datos (UDF), `StateFlow`, `UiState` anotados con `@Immutable` y `collectAsStateWithLifecycle()`.
 - **Inyección de dependencias:** Dagger Hilt (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`, `@Module` / `@Binds` / `@Provides`).
-- **Persistencia local:** Room (`RecetarioDatabase` v2 con migración conservadora `MIGRATION_1_2`), `SharedPreferences` para sesión JWT e identidad anónima de visitante, y caché temporal controlada en `cacheDir/fotos` vía `FileProvider`.
-- **Red y serialización:** Retrofit, OkHttp (`AuthInterceptor` + cliente aislado para Cloudinary), `kotlinx.serialization` y `ConnectivityManager` (`AndroidObservadorConectividad`).
+- **Persistencia local:** Room (`RecetarioDatabase` v3 con migraciones conservadoras `MIGRATION_1_2` y `MIGRATION_2_3`), `SharedPreferences` para sesión JWT e identidad anónima de visitante, y caché temporal controlada en `cacheDir/fotos` vía `FileProvider`.
+- **Red y serialización:** Retrofit 3, OkHttp (`AuthInterceptor` + cliente aislado para Cloudinary), `kotlinx.serialization` y `ConnectivityManager` (`AndroidObservadorConectividad`).
 - **Hardware del dispositivo:**
   - **Cámara y galería:** `ActivityResultContracts.TakePicture()` (vía `FileProvider` y `AlmacenTemporalFotos`) y `PickVisualMedia()` + compresión JPEG/EXIF con reciclaje de `Bitmap`.
   - **Bocina (Text-to-Speech):** `android.speech.tts.TextToSpeech` encapsulado detrás de `TtsEngine` (`AndroidTtsEngine`) y `RecetaTtsService`.
@@ -26,7 +26,7 @@ Aplicación Android nativa construida con **Kotlin**, **Jetpack Compose (Materia
 ```text
 app/src/main/java/com/perezgomez/recetario/
 ├── core/
-│   ├── database/          # RecetarioDatabase (Room v2, MIGRATION_1_2), TypeConverters, DatabaseModule
+│   ├── database/          # RecetarioDatabase (Room v3, MIGRATION_1_2, MIGRATION_2_3), TypeConverters, DatabaseModule
 │   ├── di/                # NetworkModule, ConnectivityModule
 │   ├── domain/            # AppException, UnauthorizedException (401), ForbiddenException (403), Validadores
 │   ├── hardware/
@@ -37,10 +37,10 @@ app/src/main/java/com/perezgomez/recetario/
 │   ├── notificaciones/    # NotificadorSistema, WorkManager, casos de uso de alertas locales
 │   └── ui/components/     # Componentes editoriales reutilizables (Material 3)
 ├── features/
-│   ├── auth/              # Bienvenida, Login, Registro, sesión persistente JWT y visitante anónimo
-│   ├── recetas/           # Explorar, Mis recetas, Favoritos, Detalle (+ TTS), Formulario CRUD (+ foto)
-│   ├── follow/            # Seguimiento de cocineros (contrato de dominio + simulación local aislada; pendiente de API)
-│   └── contacto/          # Contáctame (formulario validado + Intents correo/teléfono/WhatsApp; pendiente de API)
+│   ├── auth/              # Bienvenida, Login, Registro, perfil (GET /users/me), sesión JWT y visitante anónimo
+│   ├── recetas/           # Explorar, Mis recetas, Favoritos, Detalle (+ TTS/voz/temporizador), Formulario CRUD (+ foto)
+│   ├── follow/            # Seguimiento real de cocineros (RemoteFollowRepository + FollowApiService + SeguimientoDao Room v3)
+│   └── contacto/          # Contáctame (POST /contact + Intents correo/teléfono/WhatsApp)
 └── ui/theme/              # Color, Type, Shape, Theme editorial fijo
 ```
 
@@ -70,7 +70,8 @@ https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/
 
 Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma Cloudinary):
 - Autenticación y perfil: `POST /register`, `POST /login`, `GET /users/me` (`Authorization: Bearer <jwt>` y token anónimo de visitante para migración de likes).
-- Recetas y social: `GET /recetas`, `GET /recetas/mias`, `GET /recetas/{id}`, `POST /recetas`, `PUT /recetas/{id}`, `DELETE /recetas/{id}`, `POST /recetas/{id}/imagen-firma`, `POST/DELETE /recetas/{id}/like`, `GET /favoritos`, `POST/DELETE /favoritos/{id}`.
+- Recetas y social: `GET /recetas`, `GET /recetas/mias`, `GET /recetas/{id}`, `POST /recetas`, `PUT /recetas/{id}`, `DELETE /recetas/{id}`, `POST /recetas/{id}/imagen-firma`, `POST/DELETE /recetas/{id}/like`, `GET /favoritos`, `POST/DELETE /favoritos/{id}` (con campos oficiales `autorId`, `autorNombre` y `siguiendoAutor`).
+- Seguimiento de cocineros (`FollowApiService` + `RemoteFollowRepository`): `POST /cocineros/{autorId}/seguir`, `DELETE /cocineros/{autorId}/seguir`, `GET /cocineros/{autorId}/seguimiento`, `GET /seguidos` (todos requieren `Authorization: Bearer <jwt>` según `Api_Recetario/main`).
 - Contacto: `POST /contact` (`ContactoApiService` + `RemoteContactoRepository`, envía `{ nombre, correo, asunto, mensaje }`).
 - Manejo de errores HTTP en `ApiCaller`:
   - **`401 Unauthorized` (`UnauthorizedException`):** invalida la sesión local expirada y redirige a inicio de sesión en pantallas protegidas y acciones autenticadas.
@@ -88,33 +89,37 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
 - **Lectura en voz alta paso a paso (TTS):** reproducción de título, descripción e ingredientes con cantidades/unidades, avance paso a paso (`Continuar`), repetición (`Repetir`), reinicio, resaltado del paso activo, progreso y detención automática al salir o enviar la app a segundo plano. Funciona también sin internet sobre recetas cacheadas en Room.
 
 ### Persistencia Local (Room Offline-First)
-- **Fuente única de verdad (SSOT):** `Explorar`, `Mis recetas`, `Favoritos` y `Detalle` observan flujos reactivos `Flow` de `RecetaDao` en SQLite (`RecetarioDatabase` v2).
-- **Persistencia completa:** almacena metadatos, ingredientes con cantidades y unidades, y pasos de preparación mediante `RecetarioTypeConverters`.
-- **Aislamiento estricto por usuario:** tabla `receta_estado_usuario` particionada por `actorKey` (`USER#<userId>` vs `ANON`) con `ON DELETE CASCADE`, evitando fugas de propiedad, favoritos o likes entre cuentas y visitantes.
-- **Reconexión automática:** `AndroidObservadorConectividad` dispara la actualización de caché al recuperar conectividad; las escrituras actualizan Room únicamente tras confirmación exitosa del servidor (sin Outbox ni cola offline).
-- **Migración segura:** `RecetarioDatabase.MIGRATION_1_2` añade columnas opcionales de autor (`autorId`, `autorNombre`) preservando los datos existentes en v1, respaldada por prueba instrumentada real en SQLite.
+- **Fuente única de verdad (SSOT):** `Explorar`, `Mis recetas`, `Favoritos`, `Detalle` y el estado de seguimiento observan flujos reactivos `Flow` en SQLite (`RecetarioDatabase` v3: `RecetaDao` y `SeguimientoDao`).
+- **Persistencia completa:** almacena metadatos (`autorId`, `autorNombre`), ingredientes con cantidades y unidades, pasos de preparación (`RecetarioTypeConverters`) y cocineros seguidos (`seguimientos_usuario` + `receta_estado_usuario.siguiendoAutor`).
+- **Aislamiento estricto por usuario:** las tablas `receta_estado_usuario` (con `ON DELETE CASCADE`) y `seguimientos_usuario` se particionan por `actorKey` (`USER#<userId>` vs `ANON`), evitando fugas de propiedad, favoritos, likes o seguimientos entre cuentas y visitantes.
+- **Consistencia de seguimiento y reconexión automática:** `RemoteFollowRepository` actualiza tanto `seguimientos_usuario` como todas las recetas del mismo autor en `receta_estado_usuario` únicamente tras confirmación exitosa del servidor (sin Outbox ni mutaciones optimistas persistidas). `AndroidObservadorConectividad` dispara la actualización de caché de recetas y seguimiento al recuperar conectividad.
+- **Migraciones seguras sin pérdida de datos:**
+  - `MIGRATION_1_2`: añade columnas opcionales `autorId` y `autorNombre` en `recetas`.
+  - `MIGRATION_2_3`: añade `siguiendoAutor` (`INTEGER NOT NULL DEFAULT 0`) en `receta_estado_usuario` y crea la tabla `seguimientos_usuario` con índice por `actorKey`.
+  - Ambas migraciones están respaldadas por pruebas instrumentadas reales en SQLite (`RecetarioDatabaseRoomTest`, incluyendo persistencia tras cierre y reapertura de BD).
 
 ---
 
 ## Integraciones de Contratos y Bloqueos Pendientes del Backend
 
-> **Aviso importante:** Tras auditar las ramas del backend (`Api_Recetario`: `main` `75085e9` y `feature/u4-api-roles-contacto-fcm` `f00da4b`) y probar el despliegue en AWS (`https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/`), el estado real es:
+> **Aviso importante:** Tras integrar los contratos oficiales publicados en `Api_Recetario/main` (`7deb423` / `d03cbe3`) y re-verificar el despliegue vivo en AWS (`https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/`), el estado real es:
 
-1. **Perfil y Roles (`GET /users/me`) — Integrado en Android, pendiente de redespliegue en AWS:**
+1. **Seguimiento de cocineros (`features/follow/`) — Integrado en Android contra `Api_Recetario/main`, pendiente de redespliegue en AWS:**
+   - **Android:** `RemoteFollowRepository` (Retrofit 3 + `kotlinx.serialization` + `SeguimientoDao` + `RecetaDao`) sustituyó completamente a `SimulatedFollowRepository` en producción mediante `FollowModule` y `FollowNetworkModule`. Integrados los 4 endpoints oficiales (`POST/DELETE /cocineros/{autorId}/seguir`, `GET /cocineros/{autorId}/seguimiento`, `GET /seguidos`) y los campos reales `autorId`, `autorNombre`, `siguiendoAutor` en DTO, dominio, mappers y Room v3.
+   - **Restricción confirmada del backend para Visitantes:** en `Api_Recetario/main`, los 4 handlers de seguimiento validan obligatoriamente `Authorization: Bearer <jwt>` (`getUserId(event)`). Por ello, los usuarios autenticados (`COCINERO` y `EXPLORADOR`) pueden seguir y dejar de seguir cocineros, mientras que los **Visitantes anónimos** (`X-Visitor-Token`) no están soportados por el backend (`401`) y `aRespuesta` siempre entrega `siguiendoAutor = false` para visitantes. Android respeta esta restricción sin alterar el mecanismo de autenticación.
+   - **Bloqueo AWS:** las 4 rutas de seguimiento devolvieron `404 Not Found` en el despliegue actual de AWS (requiere `sam build && sam deploy` desde `Api_Recetario/main`).
+
+2. **Perfil y Roles (`GET /users/me`) — Integrado en Android, pendiente de redespliegue en AWS:**
    - **Android:** integrado en `AuthApiService.obtenerPerfil()`, `AuthRepositoryImpl.sincronizarPerfil()`, `SincronizarPerfilUseCase`, `RolUsuario` (`COCINERO` / `EXPLORADOR`) y `UsuarioDto` tolerante a `nombre`/`correo` nulos.
-   - **Bloqueo AWS:** `GET /users/me` respondió `404 Not Found` en el despliegue actual de AWS (requiere `sam build && sam deploy` de la rama definitiva del backend).
+   - **Bloqueo AWS:** `GET /users/me` devolvió `404 Not Found` en el despliegue actual de AWS.
 
-2. **Pantalla Contáctame (`POST /contact`) — Integrado en Android, pendiente de redespliegue en AWS y datos de canales directos:**
-   - **Android:** conectada a `POST /contact` mediante `ContactoApiService`, `ContactoRequestDto(nombre, correo, asunto, mensaje)`, `ContactoResponseDto(ok, id, mensaje)` y `RemoteContactoRepository` vinculado en `ContactoModule.kt`. Accesible para Visitante y Cocinero, con Intents listos para correo (`mailto:`), teléfono (`ACTION_DIAL` `tel:`) y WhatsApp (`https://wa.me/...`).
-   - **Bloqueos backend/despliegue:**
-     - `POST /contact` respondió `404 Not Found` en AWS (pendiente de redespliegue).
-     - Existen dos contratos divergentes entre ramas del backend: `main` (`75085e9`) exige `asunto` y responde `{ ok, id, mensaje }`, mientras `feature/u4-api-roles-contacto-fcm` (`f00da4b`, cuyo README fue actualizado) omite `asunto` y responde `{ id, mensaje }`. Android envía `asunto` y tolera ambas respuestas.
-     - No existen aún datos oficiales de soporte (`correoSoporte`, `telefonoSoporte`, `whatsappSoporte`), por lo que permanecen en `null` sin inventar información.
+3. **Pantalla Contáctame (`POST /contact`) — Integrado en Android, pendiente de redespliegue en AWS y datos de canales directos:**
+   - **Android:** conectada a `POST /contact` mediante `ContactoApiService`, `ContactoRequestDto(nombre, correo, asunto, mensaje)`, `ContactoResponseDto(ok, id, mensaje)` y `RemoteContactoRepository`. Accesible para Visitante y Cocinero, con Intents listos para correo (`mailto:`), teléfono (`ACTION_DIAL` `tel:`) y WhatsApp (`https://wa.me/...`).
+   - **Bloqueos backend/despliegue:** `POST /contact` devolvió `404 Not Found` en AWS y continúan pendientes los datos oficiales de soporte (`correoSoporte`, `telefonoSoporte`, `whatsappSoporte`), que permanecen en `null` sin inventar valores.
 
-3. **Seguimiento de cocineros (`features/follow/`) — Pendiente de implementación en el backend (NO existe en ninguna rama de `Api_Recetario`):**
-   - **Estado actual:** ni `main` (`75085e9`) ni `feature/u4-api-roles-contacto-fcm` (`f00da4b`) definen rutas de Follow ni exponen `autorId`/`autorNombre` en `aRespuesta` de `/recetas`.
-   - **Protección en Android:** `SimulatedFollowRepository` permanece bloqueado en producción (`BuildConfig.DEBUG`) y `RecetaDto` no inventa campos; el botón de seguimiento permanece oculto en producción hasta recibir los contratos oficiales (incluyendo soporte para Visitante vía `X-Visitor-Token` y Cocinero vía `Bearer` JWT).
-   - **Estado de despliegue general AWS:** en la verificación en vivo, `/recetas` y `/visitante/sesion` devolvieron `500 Internal Server Error` desde API Gateway, por lo que las pruebas E2E reales contra AWS requieren reactivar/redesplegar el stack del backend.
+4. **Estado general del despliegue actual en AWS y configuración local de Firebase:**
+   - En la verificación en vivo contra `https://9zk01zpds3.execute-api.us-east-1.amazonaws.com/dev/`, `GET /recetas`, `POST /login` y `POST /register` devolvieron `500 Internal Server Error`, y `/visitante/sesion`, `/users/me`, `/contact`, `/seguidos` y `/cocineros/{autorId}/*` devolvieron `404 Not Found`. Las pruebas E2E en vivo contra AWS quedan bloqueadas hasta reactivar/redesplegar el stack del backend (`Api_Recetario/main`).
+   - `app/google-services.json` está incluido en `.gitignore` para mantenerse únicamente de forma local y evitar exponer credenciales en Git; la integración Android de Firebase permanece reservada a la rama correspondiente.
 
 ---
 
@@ -154,5 +159,6 @@ adb shell am instrument -w -r `
 ```
 
 ### Cobertura de pruebas verificada
-- **Unitarias (`src/test`):** validadores, `ApiCaller` (401/403), `RecetaRepositoryImpl` (SSOT Room), mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones, almacenamiento temporal de fotos, casos de uso y ViewModels (`Home`, `Favoritos`, `Detalle`, `Form`, `Contacto`, `Follow`).
-- **Instrumentadas (`src/androidTest`):** SQLite Room real + migración v1→v2, almacenamiento temporal `FileProvider`, flujo offline + TTS nativo + reconexión automática, flujo E2E de Visitante/Cocinero/CRUD/Likes/Favoritos, seguimiento simulado en entorno de prueba y Contáctame con Intents.
+- **Unitarias (`src/test` — 189 pruebas en 26 suites, 0 fallos):** validadores, `ApiCaller` (401/403), `RecetaRepositoryImpl` (SSOT Room + sincronización de `autorId`/`autorNombre`/`siguiendoAutor`), `RemoteFollowRepository` (contrato HTTP Retrofit/OkHttp + Room + errores 401/red), `RemoteContactoRepository`, mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones, almacenamiento temporal de fotos, casos de uso y ViewModels (`Home`, `Favoritos`, `Detalle`, `Form`, `Contacto`, `Follow`).
+- **Análisis estático (`lintDebug`):** 0 errores.
+- **Instrumentadas (`src/androidTest` — 20 pruebas en 6 suites en `Pixel_8_API35`, 0 fallos):** SQLite Room real + migraciones `v1→v3` y `v2→v3` (consistencia entre recetas del mismo autor y persistencia tras reinicio), almacenamiento temporal `FileProvider`, flujo offline + TTS nativo + reconexión automática, flujo E2E de Visitante/Cocinero/CRUD/Likes/Favoritos, seguimiento en UI (`Seguir` / `Siguiendo` / autoseguimiento / restricción visitante / manejo de errores) y Contáctame con Intents.
