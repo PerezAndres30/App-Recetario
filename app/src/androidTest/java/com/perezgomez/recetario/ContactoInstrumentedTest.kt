@@ -1,5 +1,7 @@
 package com.perezgomez.recetario
 
+import android.content.ActivityNotFoundException
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
@@ -11,12 +13,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.perezgomez.recetario.di.FakeAndroidAuthRepository
 import com.perezgomez.recetario.di.FakeAndroidContactoRepository
 import com.perezgomez.recetario.di.FakeAndroidRecetaRepository
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
+import com.perezgomez.recetario.features.contacto.data.repositories.RemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
 import com.perezgomez.recetario.features.contacto.presentation.intents.ContactoIntentBuilder
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -135,15 +140,31 @@ class ContactoInstrumentedTest {
         assertEquals(1, contactoRepository.solicitudesEnviadas.size)
         assertEquals("Sugerencia editorial", contactoRepository.solicitudesEnviadas[0].asunto)
 
-        // 4) Canales directos muestran estado pendiente al no existir datos oficiales inventados
-        composeRule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Teléfono").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Correo directo").performScrollTo().assertIsDisplayed()
-        guardarCaptura("u4_contacto_05_envio_confirmado_post_contact.png")
+        // 4) Canales directos oficiales visibles y habilitados para Visitante
+        composeRule.onNodeWithText("alexperez071130@gmail.com").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+529625996018").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+529681176457").performScrollTo().assertIsDisplayed()
+        assertEquals(3, composeRule.onAllNodesWithText("Abrir").fetchSemanticsNodes().size)
+        guardarCaptura("u4_contacto_06_canales_oficiales.png")
     }
 
     @Test
-    fun test02_cocineroAccedeAContactame_manejaErrorRemotoYConstruyeIntentsReales() {
+    fun test02_cocineroYExploradorAccedenAContactame_intentsOficialesYManejoSinAppCompatible() {
+        // 1) Explorador autenticado ve los 3 canales oficiales
+        authRepository.establecerSesion(
+            Usuario("user-exp", "Explorador Luis", "luis@example.com", RolUsuario.EXPLORADOR),
+        )
+        iniciarActividad()
+        esperarTexto("Explorar recetas")
+        composeRule.onNodeWithContentDescription("Contáctame").performClick()
+        esperarTexto("Contáctame")
+        composeRule.onNodeWithText("alexperez071130@gmail.com").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+529625996018").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+529681176457").performScrollTo().assertIsDisplayed()
+        scenario?.close()
+        scenario = null
+
+        // 2) Cocinero autenticado prueba error de POST /contact (sin simular éxito) y canales
         authRepository.establecerSesion(Usuario("user-1", "Chef Carlos", "carlos@example.com"))
         contactoRepository.simularError = true
         iniciarActividad()
@@ -154,29 +175,66 @@ class ContactoInstrumentedTest {
         esperarTexto("Chef Carlos")
         esperarTexto("carlos@example.com")
 
-        // Error del servidor no simula éxito
         composeRule.onNodeWithText("Asunto").performScrollTo().performTextInput("Consulta de perfil")
         composeRule.onNodeWithText("Mensaje").performScrollTo().performTextInput("Verificando manejo real de errores del servidor.")
         composeRule.onNodeWithText("Enviar mensaje").performScrollTo().performClick()
         esperarTexto("No se encontró el endpoint de contacto", substring = true)
 
-        // Verificar construcción exacta de Android Intents (correo, teléfono, WhatsApp)
+        composeRule.onNodeWithText("alexperez071130@gmail.com").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+529625996018").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("+529681176457").performScrollTo().assertIsDisplayed()
+
+        // 3) Verificar construcción exacta de Android Intents con los datos oficiales
         val intentCorreo = ContactoIntentBuilder.construirIntent(
-            AccionIntentContacto.Correo("soporte@ejemplo.org", "Consulta", "Hola"),
+            AccionIntentContacto.Correo(RemoteContactoRepository.CORREO_SOPORTE, "Consulta", "Hola"),
         )
         assertEquals(Intent.ACTION_SENDTO, intentCorreo.action)
-        assertTrue(intentCorreo.dataString!!.startsWith("mailto:soporte@ejemplo.org"))
+        assertTrue(intentCorreo.dataString!!.startsWith("mailto:alexperez071130@gmail.com"))
 
         val intentTelefono = ContactoIntentBuilder.construirIntent(
-            AccionIntentContacto.Telefono("+529610000000"),
+            AccionIntentContacto.Telefono(RemoteContactoRepository.TELEFONO_SOPORTE),
         )
         assertEquals(Intent.ACTION_DIAL, intentTelefono.action)
-        assertEquals("tel:%2B529610000000", intentTelefono.dataString)
+        assertEquals("tel", intentTelefono.data?.scheme)
+        assertEquals("+529625996018", intentTelefono.data?.schemeSpecificPart)
 
         val intentWhatsApp = ContactoIntentBuilder.construirIntent(
-            AccionIntentContacto.WhatsApp("529610000000", "Hola desde Recetario"),
+            AccionIntentContacto.WhatsApp("529681176457", "Hola desde Recetario"),
         )
         assertEquals(Intent.ACTION_VIEW, intentWhatsApp.action)
-        assertTrue(intentWhatsApp.dataString!!.startsWith("https://wa.me/529610000000?text="))
+        assertTrue(intentWhatsApp.dataString!!.startsWith("https://wa.me/529681176457?text="))
+
+        val intentWhatsAppSinTexto = ContactoIntentBuilder.construirIntent(
+            AccionIntentContacto.WhatsApp("529681176457", ""),
+        )
+        assertEquals(Intent.ACTION_VIEW, intentWhatsAppSinTexto.action)
+        assertEquals("https://wa.me/529681176457", intentWhatsAppSinTexto.dataString)
+
+        // 4) Verificar manejo elegante cuando no existe aplicación compatible (ActivityNotFoundException)
+        val contextoSinApps = object : ContextWrapper(ApplicationProvider.getApplicationContext()) {
+            override fun startActivity(intent: Intent?) {
+                throw ActivityNotFoundException("Sin app compatible")
+            }
+        }
+        val errCorreo = ContactoIntentBuilder.lanzar(
+            contextoSinApps,
+            AccionIntentContacto.Correo(RemoteContactoRepository.CORREO_SOPORTE, "Ayuda", ""),
+        )
+        assertTrue(errCorreo.isFailure)
+        assertTrue(errCorreo.exceptionOrNull()?.message?.contains("correo electrónico") == true)
+
+        val errTel = ContactoIntentBuilder.lanzar(
+            contextoSinApps,
+            AccionIntentContacto.Telefono(RemoteContactoRepository.TELEFONO_SOPORTE),
+        )
+        assertTrue(errTel.isFailure)
+        assertTrue(errTel.exceptionOrNull()?.message?.contains("marcador telefónico") == true)
+
+        val errWa = ContactoIntentBuilder.lanzar(
+            contextoSinApps,
+            AccionIntentContacto.WhatsApp("529681176457", "Hola"),
+        )
+        assertTrue(errWa.isFailure)
+        assertTrue(errWa.exceptionOrNull()?.message?.contains("WhatsApp") == true)
     }
 }

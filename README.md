@@ -114,9 +114,13 @@ Rutas consumidas contra `recetario-api` (API Gateway + Lambda + DynamoDB + firma
    - **Android:** integrado en `AuthApiService.obtenerPerfil()`, `AuthRepositoryImpl.sincronizarPerfil()`, `SincronizarPerfilUseCase`, `RolUsuario` (`COCINERO` / `EXPLORADOR`) y `UsuarioDto` tolerante a `nombre`/`correo` nulos.
    - **Bloqueo AWS:** `GET /users/me` devolvió `404 Not Found` en el despliegue actual de AWS.
 
-3. **Pantalla Contáctame (`POST /contact`) — Integrado en Android, pendiente de redespliegue en AWS y datos de canales directos:**
-   - **Android:** conectada a `POST /contact` mediante `ContactoApiService`, `ContactoRequestDto(nombre, correo, asunto, mensaje)`, `ContactoResponseDto(ok, id, mensaje)` y `RemoteContactoRepository`. Accesible para Visitante y Cocinero, con Intents listos para correo (`mailto:`), teléfono (`ACTION_DIAL` `tel:`) y WhatsApp (`https://wa.me/...`).
-   - **Bloqueos backend/despliegue:** `POST /contact` devolvió `404 Not Found` en AWS y continúan pendientes los datos oficiales de soporte (`correoSoporte`, `telefonoSoporte`, `whatsappSoporte`), que permanecen en `null` sin inventar valores.
+3. **Pantalla Contáctame (`POST /contact` + Canales directos oficiales) — Completo en Android, formulario pendiente de redespliegue en AWS:**
+   - **Android (canales directos activos para Visitante, Explorador y Cocinero):** configurados en `RemoteContactoRepository.CANALES_OFICIALES` y listos mediante Android Intents con manejo de `ActivityNotFoundException`:
+     - Correo electrónico: `alexperez071130@gmail.com` (`ACTION_SENDTO` / `mailto:`)
+     - Teléfono de atención: `+529625996018` (`ACTION_DIAL` / `tel:`)
+     - WhatsApp: `+529681176457` (`ACTION_VIEW` / `https://wa.me/529681176457`)
+   - **Formulario (`POST /contact`):** conectado mediante `ContactoApiService`, `ContactoRequestDto(nombre, correo, asunto, mensaje)` y `RemoteContactoRepository`.
+   - **Bloqueo despliegue AWS:** `POST /contact` continúa devolviendo `404 Not Found` en AWS hasta que se redespliegue `Api_Recetario/main`.
 
 4. **Firebase Cloud Messaging (`core/notificaciones/`) — Integrado completamente en Android contra `Api_Recetario/main`, pendiente de redespliegue en AWS:**
    - **Android:** configurado con plugin `com.google.gms.google-services` (`4.4.2`), `firebase-bom` (`33.7.0`), `firebase-messaging` y `app/google-services.json` local excluido en `.gitignore` (sin credenciales de Firebase Admin SDK en Android ni exposición de tokens en logs).

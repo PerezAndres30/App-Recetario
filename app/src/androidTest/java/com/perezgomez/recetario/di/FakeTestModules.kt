@@ -15,6 +15,7 @@ import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.contacto.data.repositories.RemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.di.ContactoModule
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalesContacto
 import com.perezgomez.recetario.features.contacto.domain.entities.SolicitudContacto
@@ -447,11 +448,7 @@ class FakeAndroidContactoRepository @Inject constructor() : ContactoRepository {
         simularError = false
     }
 
-    override fun obtenerCanalesContacto(): CanalesContacto = CanalesContacto(
-        correoSoporte = null,
-        telefonoSoporte = null,
-        whatsappSoporte = null,
-    )
+    override fun obtenerCanalesContacto(): CanalesContacto = RemoteContactoRepository.CANALES_OFICIALES
 
     override suspend fun enviarMensaje(solicitud: SolicitudContacto): Result<Unit> {
         if (simularError) return Result.failure(AppException(mensajeError))

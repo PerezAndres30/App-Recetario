@@ -1,8 +1,10 @@
 package com.perezgomez.recetario.features.contacto.presentation.viewmodels
 
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.contacto.data.repositories.PendingRemoteContactoRepository
+import com.perezgomez.recetario.features.contacto.data.repositories.RemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalContactoDirecto
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalesContacto
@@ -110,30 +112,52 @@ class ContactoViewModelTest {
     }
 
     @Test
-    fun canalDirecto_configurado_emiteAccionIntentYPermiteConsumirla() {
-        val repoConDatos = object : ContactoRepository {
-            override fun obtenerCanalesContacto() = CanalesContacto(
-                correoSoporte = "soporte@ejemplo.org",
-                telefonoSoporte = "+52 961 111 2222",
-                whatsappSoporte = "+52 961 111 2222",
-            )
-
+    fun canalDirecto_configurado_disponibleParaVisitanteExploradorYCocinero_yManejaErrorSinApp() {
+        val repoOficial = object : ContactoRepository {
+            override fun obtenerCanalesContacto() = RemoteContactoRepository.CANALES_OFICIALES
             override suspend fun enviarMensaje(solicitud: SolicitudContacto) = Result.success(Unit)
         }
-        val vm = crearViewModel(repo = repoConDatos)
-        vm.onAsuntoChange("Ayuda")
-        vm.onMensajeChange("Necesito soporte con una receta.")
+        val usuarios = listOf(
+            null,
+            Usuario("u-exp", "Explorador Luis", "luis@example.com", RolUsuario.EXPLORADOR),
+            Usuario("u-coc", "Chef Sofía", "sofia@example.com", RolUsuario.COCINERO),
+        )
 
-        vm.onCanalDirectoClick(CanalContactoDirecto.CORREO)
-        assertTrue(vm.uiState.value.accionIntentPendiente is AccionIntentContacto.Correo)
-        vm.onAccionIntentConsumida()
-        assertNull(vm.uiState.value.accionIntentPendiente)
+        usuarios.forEach { usuario ->
+            val vm = crearViewModel(usuario = usuario, repo = repoOficial)
+            val inicial = vm.uiState.value
+            assertEquals("alexperez071130@gmail.com", inicial.correoSoporte)
+            assertEquals("+529625996018", inicial.telefonoSoporte)
+            assertEquals("+529681176457", inicial.whatsappSoporte)
 
-        vm.onCanalDirectoClick(CanalContactoDirecto.TELEFONO)
-        assertTrue(vm.uiState.value.accionIntentPendiente is AccionIntentContacto.Telefono)
-        vm.onAccionIntentConsumida()
+            vm.onAsuntoChange("Ayuda")
+            vm.onMensajeChange("Necesito soporte con una receta.")
 
-        vm.onCanalDirectoClick(CanalContactoDirecto.WHATSAPP)
-        assertTrue(vm.uiState.value.accionIntentPendiente is AccionIntentContacto.WhatsApp)
+            vm.onCanalDirectoClick(CanalContactoDirecto.CORREO)
+            val correo = vm.uiState.value.accionIntentPendiente as AccionIntentContacto.Correo
+            assertEquals("alexperez071130@gmail.com", correo.destinatario)
+            vm.onAccionIntentConsumida()
+            assertNull(vm.uiState.value.accionIntentPendiente)
+
+            vm.onCanalDirectoClick(CanalContactoDirecto.TELEFONO)
+            val tel = vm.uiState.value.accionIntentPendiente as AccionIntentContacto.Telefono
+            assertEquals("+529625996018", tel.numero)
+            vm.onAccionIntentConsumida()
+
+            vm.onCanalDirectoClick(CanalContactoDirecto.WHATSAPP)
+            val wa = vm.uiState.value.accionIntentPendiente as AccionIntentContacto.WhatsApp
+            assertEquals("529681176457", wa.numeroE164SinMas)
+            vm.onAccionIntentConsumida()
+
+            // Simula ausencia de app compatible al lanzar el Intent
+            vm.onErrorAlAbrirCanal("No se encontró una aplicación de correo electrónico en este dispositivo.")
+            assertNull(vm.uiState.value.accionIntentPendiente)
+            assertEquals(
+                "No se encontró una aplicación de correo electrónico en este dispositivo.",
+                vm.uiState.value.mensajeSnackbar,
+            )
+            vm.onMensajeSnackbarMostrado()
+            assertNull(vm.uiState.value.mensajeSnackbar)
+        }
     }
 }

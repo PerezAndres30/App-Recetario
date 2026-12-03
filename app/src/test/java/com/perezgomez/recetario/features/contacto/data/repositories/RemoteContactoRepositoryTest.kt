@@ -11,7 +11,6 @@ import kotlinx.serialization.json.Json
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import retrofit2.HttpException
@@ -72,14 +71,14 @@ class RemoteContactoRepositoryTest {
     }
 
     @Test
-    fun obtenerCanalesContacto_noInventaDatosOficialesNoConfirmados() {
+    fun obtenerCanalesContacto_devuelveLosTresCanalesOficialesConfigurados() {
         val api = object : ContactoApiService {
             override suspend fun enviarMensaje(body: ContactoRequestDto) = ContactoResponseDto()
         }
         val canales = RemoteContactoRepository(api, apiCaller).obtenerCanalesContacto()
 
-        assertNull(canales.correoSoporte)
-        assertNull(canales.telefonoSoporte)
-        assertNull(canales.whatsappSoporte)
+        assertEquals("alexperez071130@gmail.com", canales.correoSoporte)
+        assertEquals("+529625996018", canales.telefonoSoporte)
+        assertEquals("+529681176457", canales.whatsappSoporte)
     }
 }
