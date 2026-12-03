@@ -14,6 +14,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.perezgomez.recetario.di.FakeAndroidAuthRepository
+import com.perezgomez.recetario.di.FakeAndroidContactoRepository
 import com.perezgomez.recetario.di.FakeAndroidRecetaRepository
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
@@ -34,10 +35,10 @@ import org.junit.runner.RunWith
 import org.junit.runners.MethodSorters
 
 /**
- * Pruebas instrumentadas E2E de la Fase 5 (Pantalla Contáctame):
+ * Pruebas instrumentadas E2E de Contáctame conectadas al repositorio remoto simulado en androidTest:
  * - Acceso desde Visitante y desde Cocinero.
- * - Validación de campos provisionales (nombre, correo, asunto, mensaje).
- * - Comportamiento honesto ante backend pendiente (sin simular envío exitoso).
+ * - Validación de campos (nombre, correo, asunto, mensaje).
+ * - Envío exitoso al contrato `POST /contact` y manejo de error del servidor.
  * - Verificación de canales directos y construcción real de Intents (correo, teléfono, WhatsApp).
  */
 @HiltAndroidTest
@@ -57,12 +58,16 @@ class ContactoInstrumentedTest {
     @Inject
     lateinit var recetaRepository: FakeAndroidRecetaRepository
 
+    @Inject
+    lateinit var contactoRepository: FakeAndroidContactoRepository
+
     private var scenario: ActivityScenario<MainActivity>? = null
 
     @Before
     fun setUp() {
         hiltRule.inject()
         recetaRepository.reiniciarDatosDePrueba()
+        contactoRepository.reiniciar()
     }
 
     @After
@@ -99,20 +104,18 @@ class ContactoInstrumentedTest {
     }
 
     @Test
-    fun test01_visitanteAccedeAContactame_validaCamposYVerificaCanalesPendientes() {
+    fun test01_visitanteAccedeAContactame_validaYEnviaFormularioCorrectamente() {
         authRepository.establecerSesion(null)
         iniciarActividad()
 
-        // 1) Visitante entra a Explorar y verifica el acceso en el encabezado
+        // 1) Visitante entra a Explorar y abre Contáctame
         esperarTexto("Explorar como visitante")
         composeRule.onNodeWithText("Explorar como visitante").performClick()
         esperarTexto("Explorar recetas")
-        guardarCaptura("u4_contacto_00_explorar_visitante_topbar.png")
 
         composeRule.onNodeWithContentDescription("Contáctame").performClick()
         esperarTexto("Contáctame")
         esperarTexto("ACCESO VISITANTE")
-        guardarCaptura("u4_contacto_01_visitante.png")
 
         // 2) Enviar vacío dispara validaciones de dominio
         composeRule.onNodeWithText("Enviar mensaje").performScrollTo().performClick()
@@ -120,27 +123,29 @@ class ContactoInstrumentedTest {
         esperarTexto("El correo es obligatorio")
         esperarTexto("El asunto es obligatorio")
         esperarTexto("El mensaje es obligatorio")
-        guardarCaptura("u4_contacto_02_validaciones.png")
 
-        // 3) Completar datos válidos y confirmar aviso transparente de backend pendiente (sin falso éxito)
+        // 3) Completar datos válidos y confirmar envío contra contrato POST /contact
         composeRule.onNodeWithText("Nombre").performScrollTo().performTextInput("Ivanna visitante")
         composeRule.onNodeWithText("Correo electrónico").performScrollTo().performTextInput("ivanna@example.com")
         composeRule.onNodeWithText("Asunto").performScrollTo().performTextInput("Sugerencia editorial")
         composeRule.onNodeWithText("Mensaje").performScrollTo().performTextInput("Me gustaría conocer cuándo estarán activos los canales de soporte.")
         composeRule.onNodeWithText("Enviar mensaje").performScrollTo().performClick()
 
-        esperarTexto("pendiente del contrato oficial", substring = true)
+        esperarTexto("Tu mensaje fue enviado correctamente", substring = true)
+        assertEquals(1, contactoRepository.solicitudesEnviadas.size)
+        assertEquals("Sugerencia editorial", contactoRepository.solicitudesEnviadas[0].asunto)
 
-        // 4) Canales directos muestran estado pendiente
+        // 4) Canales directos muestran estado pendiente al no existir datos oficiales inventados
         composeRule.onNodeWithText("WhatsApp").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Teléfono").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Correo directo").performScrollTo().assertIsDisplayed()
-        guardarCaptura("u4_contacto_03_envio_pendiente_y_canales.png")
+        guardarCaptura("u4_contacto_05_envio_confirmado_post_contact.png")
     }
 
     @Test
-    fun test02_cocineroAccedeAContactame_precargaDatosYConstruyeIntentsReales() {
+    fun test02_cocineroAccedeAContactame_manejaErrorRemotoYConstruyeIntentsReales() {
         authRepository.establecerSesion(Usuario("user-1", "Chef Carlos", "carlos@example.com"))
+        contactoRepository.simularError = true
         iniciarActividad()
 
         esperarTexto("Mis recetas")
@@ -148,7 +153,12 @@ class ContactoInstrumentedTest {
         esperarTexto("SESIÓN DE COCINERO")
         esperarTexto("Chef Carlos")
         esperarTexto("carlos@example.com")
-        guardarCaptura("u4_contacto_04_cocinero_precargado.png")
+
+        // Error del servidor no simula éxito
+        composeRule.onNodeWithText("Asunto").performScrollTo().performTextInput("Consulta de perfil")
+        composeRule.onNodeWithText("Mensaje").performScrollTo().performTextInput("Verificando manejo real de errores del servidor.")
+        composeRule.onNodeWithText("Enviar mensaje").performScrollTo().performClick()
+        esperarTexto("No se encontró el endpoint de contacto", substring = true)
 
         // Verificar construcción exacta de Android Intents (correo, teléfono, WhatsApp)
         val intentCorreo = ContactoIntentBuilder.construirIntent(

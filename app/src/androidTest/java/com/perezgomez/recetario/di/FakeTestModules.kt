@@ -10,6 +10,10 @@ import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.contacto.di.ContactoModule
+import com.perezgomez.recetario.features.contacto.domain.entities.CanalesContacto
+import com.perezgomez.recetario.features.contacto.domain.entities.SolicitudContacto
+import com.perezgomez.recetario.features.contacto.domain.repositories.ContactoRepository
 import com.perezgomez.recetario.features.follow.di.FollowModule
 import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
 import com.perezgomez.recetario.features.follow.domain.repositories.FollowRepository
@@ -398,12 +402,46 @@ class FakeAndroidFollowRepository @Inject constructor(
     }
 }
 
+@Singleton
+class FakeAndroidContactoRepository @Inject constructor() : ContactoRepository {
+    val solicitudesEnviadas = mutableListOf<SolicitudContacto>()
+    var simularError: Boolean = false
+    var mensajeError: String = "No se encontró el endpoint de contacto en el servidor."
+
+    fun reiniciar() {
+        solicitudesEnviadas.clear()
+        simularError = false
+    }
+
+    override fun obtenerCanalesContacto(): CanalesContacto = CanalesContacto(
+        correoSoporte = null,
+        telefonoSoporte = null,
+        whatsappSoporte = null,
+    )
+
+    override suspend fun enviarMensaje(solicitud: SolicitudContacto): Result<Unit> {
+        if (simularError) return Result.failure(AppException(mensajeError))
+        solicitudesEnviadas.add(solicitud)
+        return Result.success(Unit)
+    }
+}
+
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
-    replaces = [AuthRepositoryModule::class, RecetasRepositoryModule::class, ConnectivityModule::class, FollowModule::class],
+    replaces = [
+        AuthRepositoryModule::class,
+        RecetasRepositoryModule::class,
+        ConnectivityModule::class,
+        FollowModule::class,
+        ContactoModule::class,
+    ],
 )
 abstract class FakeTestRepositoriesModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindContactoRepository(impl: FakeAndroidContactoRepository): ContactoRepository
 
     @Binds
     @Singleton

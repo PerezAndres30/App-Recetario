@@ -16,7 +16,7 @@ enum class RolUsuario {
     companion object {
         fun fromRaw(raw: String?): RolUsuario {
             return when (raw?.trim()?.uppercase()) {
-                "EXPLORADOR", "LECTOR", "USER", "USUARIO" -> EXPLORADOR
+                "EXPLORADOR", "LECTOR", "USER", "USUARIO", "VISITANTE" -> EXPLORADOR
                 else -> COCINERO
             }
         }
