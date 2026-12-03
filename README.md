@@ -40,7 +40,7 @@ app/src/main/java/com/perezgomez/recetario/
 │   ├── auth/              # Bienvenida, Login, Registro, perfil (GET /users/me), sesión JWT y visitante anónimo
 │   ├── recetas/           # Explorar, Mis recetas, Favoritos, Detalle (+ TTS/voz/temporizador), Formulario CRUD (+ foto)
 │   ├── follow/            # Seguimiento real de cocineros (RemoteFollowRepository + FollowApiService + SeguimientoDao Room v3)
-│   └── contacto/          # Contáctame (POST /contact + Intents correo/teléfono/WhatsApp)
+│   └── contacto/          # Contáctame (formulario validado conectado a `POST /contact` + Intents correo/teléfono/WhatsApp)
 └── ui/theme/              # Color, Type, Shape, Theme editorial fijo
 ```
 

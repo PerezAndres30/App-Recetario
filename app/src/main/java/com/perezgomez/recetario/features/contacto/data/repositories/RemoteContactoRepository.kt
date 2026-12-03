@@ -26,6 +26,7 @@ class RemoteContactoRepository @Inject constructor(
             .map { Unit }
     }
 
+    /** Datos oficiales de atención de Recetario (México, lada 52). */
     companion object {
         const val CORREO_SOPORTE = "alexperez071130@gmail.com"
         const val TELEFONO_SOPORTE = "+529625996018"
