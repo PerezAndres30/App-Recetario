@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.perezgomez.recetario.di.FakeAndroidAuthRepository
@@ -157,7 +158,7 @@ class ContactoInstrumentedTest {
         iniciarActividad()
         esperarTexto("Explorar recetas")
         composeRule.onNodeWithContentDescription("Contáctame").performClick()
-        esperarTexto("Contáctame")
+        esperarTexto("SESIÓN DE EXPLORADOR")
         composeRule.onNodeWithText("alexperez071130@gmail.com").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("+529625996018").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("+529681176457").performScrollTo().assertIsDisplayed()
@@ -177,6 +178,8 @@ class ContactoInstrumentedTest {
 
         composeRule.onNodeWithText("Asunto").performScrollTo().performTextInput("Consulta de perfil")
         composeRule.onNodeWithText("Mensaje").performScrollTo().performTextInput("Verificando manejo real de errores del servidor.")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
         composeRule.onNodeWithText("Enviar mensaje").performScrollTo().performClick()
         esperarTexto("No se encontró el endpoint de contacto", substring = true)
 

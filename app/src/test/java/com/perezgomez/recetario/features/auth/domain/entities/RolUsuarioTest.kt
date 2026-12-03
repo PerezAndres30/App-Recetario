@@ -30,5 +30,14 @@ class RolUsuarioTest {
     fun fromRaw_nuloOVacio_conservaCocineroPorCompatibilidad() {
         assertEquals(RolUsuario.COCINERO, RolUsuario.fromRaw(null))
         assertEquals(RolUsuario.COCINERO, RolUsuario.fromRaw(""))
+        assertEquals(RolUsuario.COCINERO, RolUsuario.fromRaw("   "))
+    }
+
+    @Test
+    fun fromRaw_valorDesconocidoOLegacyNoConcedePermisosDeCocinero() {
+        assertEquals(RolUsuario.EXPLORADOR, RolUsuario.fromRaw("VISITANTE"))
+        assertEquals(RolUsuario.EXPLORADOR, RolUsuario.fromRaw("GUEST"))
+        assertEquals(RolUsuario.EXPLORADOR, RolUsuario.fromRaw("ROL_DESCONOCIDO"))
+        assertFalse(RolUsuario.fromRaw("ROL_DESCONOCIDO").puedeGestionarRecetas)
     }
 }

@@ -11,6 +11,7 @@ import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenProvider
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenStorage
 import com.perezgomez.recetario.features.auth.di.AuthRepositoryModule
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
@@ -99,6 +100,8 @@ class FakeAndroidAuthRepository @Inject constructor(
     private val session: InMemorySessionStorage,
 ) : AuthRepository {
 
+    var ultimoRolRegistrado: RolUsuario? = null
+
     fun establecerSesion(usuario: Usuario?) {
         if (usuario == null) {
             session.limpiar()
@@ -107,8 +110,14 @@ class FakeAndroidAuthRepository @Inject constructor(
         }
     }
 
-    override suspend fun registrar(nombre: String, correo: String, password: String): Result<Usuario> {
-        val nuevo = Usuario(id = "user-reg-1", nombre = nombre, correo = correo)
+    override suspend fun registrar(
+        nombre: String,
+        correo: String,
+        password: String,
+        rol: RolUsuario,
+    ): Result<Usuario> {
+        ultimoRolRegistrado = rol
+        val nuevo = Usuario(id = "user-reg-1", nombre = nombre, correo = correo, rol = rol)
         session.guardarSesion("token-test-reg", nuevo)
         return Result.success(nuevo)
     }

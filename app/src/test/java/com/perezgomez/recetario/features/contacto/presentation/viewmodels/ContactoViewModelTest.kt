@@ -52,6 +52,7 @@ class ContactoViewModelTest {
         val state = vm.uiState.value
 
         assertFalse(state.estaAutenticado)
+        assertNull(state.rolUsuario)
         assertEquals("", state.nombre)
         assertEquals("", state.correo)
         assertNull(state.correoSoporte)
@@ -60,13 +61,19 @@ class ContactoViewModelTest {
     }
 
     @Test
-    fun cocineroAutenticado_precargaNombreYCorreo() {
-        val vm = crearViewModel(usuario = Usuario("u-1", "Chef Sofía", "sofia@example.com"))
-        val state = vm.uiState.value
+    fun cocineroYExploradorAutenticados_precarganDatosYReflejanSuRolExacto() {
+        val vmCoc = crearViewModel(usuario = Usuario("u-1", "Chef Sofía", "sofia@example.com", RolUsuario.COCINERO))
+        val stateCoc = vmCoc.uiState.value
+        assertTrue(stateCoc.estaAutenticado)
+        assertEquals(RolUsuario.COCINERO, stateCoc.rolUsuario)
+        assertEquals("Chef Sofía", stateCoc.nombre)
+        assertEquals("sofia@example.com", stateCoc.correo)
 
-        assertTrue(state.estaAutenticado)
-        assertEquals("Chef Sofía", state.nombre)
-        assertEquals("sofia@example.com", state.correo)
+        val vmExp = crearViewModel(usuario = Usuario("u-2", "Explorador Luis", "luis@example.com", RolUsuario.EXPLORADOR))
+        val stateExp = vmExp.uiState.value
+        assertTrue(stateExp.estaAutenticado)
+        assertEquals(RolUsuario.EXPLORADOR, stateExp.rolUsuario)
+        assertEquals("Explorador Luis", stateExp.nombre)
     }
 
     @Test

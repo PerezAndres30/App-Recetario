@@ -16,6 +16,7 @@ import com.perezgomez.recetario.core.notificaciones.domain.fcm.DispositivoFcmRep
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenProvider
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenStorage
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
@@ -342,12 +343,25 @@ class FakeProcesadorImagen : ProcesadorImagen {
 class FakeAuthRepository(
     private var usuario: Usuario? = Usuario("user-1", "Chef Ivan", "ivan@test.com"),
 ) : AuthRepository {
+    var ultimoRolRegistrado: RolUsuario? = null
+    var llamadasRegistrar: Int = 0
+
     override fun haySesion(): Boolean = usuario != null
     override fun usuarioActual(): Usuario? = usuario
     override suspend fun iniciarSesion(correo: String, password: String): Result<Usuario> =
         Result.success(usuario ?: Usuario("user-1", "Chef Ivan", correo))
-    override suspend fun registrar(nombre: String, correo: String, password: String): Result<Usuario> =
-        Result.success(Usuario("user-1", nombre, correo))
+    override suspend fun registrar(
+        nombre: String,
+        correo: String,
+        password: String,
+        rol: RolUsuario,
+    ): Result<Usuario> {
+        llamadasRegistrar++
+        ultimoRolRegistrado = rol
+        val nuevo = Usuario("user-1", nombre, correo, rol)
+        usuario = nuevo
+        return Result.success(nuevo)
+    }
     override suspend fun sincronizarPerfil(): Result<Usuario> =
         usuario?.let { Result.success(it) } ?: Result.failure(IllegalStateException("Sin sesión"))
     override fun cerrarSesion() { usuario = null }

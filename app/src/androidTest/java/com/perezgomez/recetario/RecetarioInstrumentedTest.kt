@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.core.app.ActivityScenario
+import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEngine
@@ -227,6 +228,8 @@ class RecetarioInstrumentedTest {
         composeRule.onNodeWithText("Porciones").performScrollTo().performTextReplacement("6")
         composeRule.onNodeWithText("Ingrediente 1").performScrollTo().performTextInput("Leche condensada")
         composeRule.onNodeWithText("Paso 1").performScrollTo().performTextInput("Hornear a baño María.")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
         guardarCaptura("paso4_11_form_crear.png")
 
         composeRule.onNodeWithText("Guardar receta").performScrollTo().performClick()
@@ -242,6 +245,8 @@ class RecetarioInstrumentedTest {
 
         esperarTexto("Editar receta")
         composeRule.onNodeWithText("Flan Napolitano").performScrollTo().performTextReplacement("Flan de Vainilla")
+        Espresso.closeSoftKeyboard()
+        composeRule.waitForIdle()
         guardarCaptura("paso4_12_form_editar.png")
 
         composeRule.onNodeWithText("Guardar cambios").performScrollTo().performClick()

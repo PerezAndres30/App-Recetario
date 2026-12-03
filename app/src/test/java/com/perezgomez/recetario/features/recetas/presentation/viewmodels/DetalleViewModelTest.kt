@@ -548,4 +548,21 @@ class DetalleViewModelTest {
         assertTrue(authRepository.haySesion())
         assertEquals("No tienes permisos para realizar esta acción.", vm.uiState.value.mensaje)
     }
+
+    @Test
+    fun explorador_noPuedeEditarNiEliminarRecetaAunqueLlegueEsPropiaTrue() = runTest {
+        val authExplorador = FakeAuthRepository(
+            Usuario("user-1", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
+        val vm = crearViewModel("receta-propia-200", auth = authExplorador)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.esPropietarioVerificado)
+        vm.onEliminarClick()
+        assertFalse(vm.uiState.value.confirmandoEliminar)
+        vm.onConfirmarEliminar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, recetaRepository.llamadasEliminar)
+    }
 }

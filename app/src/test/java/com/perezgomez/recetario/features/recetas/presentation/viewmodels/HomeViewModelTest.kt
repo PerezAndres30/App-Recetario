@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
@@ -335,5 +336,22 @@ class HomeViewModelTest {
         assertTrue(sesionActivaAlDesasociar)
         assertFalse(authRepository.haySesion())
         assertTrue(viewModel.uiState.value.sesionCerrada)
+    }
+
+    @Test
+    fun exploradorAutenticado_iniciaEnModoExplorarYNoPuedeGestionarNiEntrarAMisRecetas() {
+        val authExplorador = FakeAuthRepository(
+            Usuario("exp-1", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
+        val vmExp = crearViewModel(authExplorador)
+
+        assertTrue(vmExp.uiState.value.estaAutenticado)
+        assertFalse(vmExp.uiState.value.puedeGestionarRecetas)
+        assertEquals(ModoHome.EXPLORAR, vmExp.uiState.value.modo)
+
+        // Aunque se solicite MIS_RECETAS, el rol EXPLORADOR se mantiene en EXPLORAR
+        vmExp.configurarModo(ModoHome.MIS_RECETAS)
+        assertEquals(ModoHome.EXPLORAR, vmExp.uiState.value.modo)
+        assertFalse(vmExp.uiState.value.puedeGestionarRecetas)
     }
 }
