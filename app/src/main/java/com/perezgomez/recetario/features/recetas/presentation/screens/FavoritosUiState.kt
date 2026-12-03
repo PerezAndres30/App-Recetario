@@ -15,6 +15,7 @@ sealed interface FavoritosListaUi {
 data class FavoritosUiState(
     val lista: FavoritosListaUi = FavoritosListaUi.Cargando,
     val nombreUsuario: String = "",
+    val puedeGestionarRecetas: Boolean = false,
     val actualizando: Boolean = false,
     val sinConexion: Boolean = false,
     val likesEnProceso: Set<String> = emptySet(),

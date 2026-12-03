@@ -45,10 +45,12 @@ class HomeViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(
         obtenerSesionActualUseCase().let { sesion ->
+            val puedeGestionar = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true
             HomeUiState(
                 estaAutenticado = sesion.autenticado,
+                puedeGestionarRecetas = puedeGestionar,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
-                modo = if (sesion.autenticado) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
+                modo = if (puedeGestionar) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
                 sinConexion = !observadorConectividad.estaConectado.value,
             )
         },
@@ -80,34 +82,44 @@ class HomeViewModel @Inject constructor(
 
     fun configurarModo(modo: ModoHome) {
         val sesion = obtenerSesionActualUseCase()
+        val puedeGestionar = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true
+        val modoEfectivo = if (modo == ModoHome.MIS_RECETAS && !puedeGestionar) ModoHome.EXPLORAR else modo
         val claveSesion = sesion.claveActor
-        val cambioModoOSesion = modoObservado != modo || sesionObservada != claveSesion
+        val cambioModoOSesion = modoObservado != modoEfectivo || sesionObservada != claveSesion
         if (cambioModoOSesion) {
             sincronizacionCompletada = false
         }
         _uiState.update {
             it.copy(
-                modo = modo,
+                modo = modoEfectivo,
                 estaAutenticado = sesion.autenticado,
+                puedeGestionarRecetas = puedeGestionar,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
             )
         }
-        asegurarObservacionCache(modo, claveSesion)
+        asegurarObservacionCache(modoEfectivo, claveSesion)
     }
 
     /** Se llama al entrar/volver a primer plano, al pulsar Actualizar/Reintentar o al recuperar conexión. */
     fun cargar() {
         haSolicitadoCarga = true
         val sesion = obtenerSesionActualUseCase()
-        val modoActual = _uiState.value.modo
+        val puedeGestionar = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true
+        val modoActual = if (_uiState.value.modo == ModoHome.MIS_RECETAS && !puedeGestionar) {
+            ModoHome.EXPLORAR
+        } else {
+            _uiState.value.modo
+        }
         asegurarObservacionCache(modoActual, sesion.claveActor)
 
         val yaHayDatos = _uiState.value.lista is ListaUi.Contenido
         _uiState.update {
             it.copy(
+                modo = modoActual,
                 lista = if (yaHayDatos) it.lista else ListaUi.Cargando,
                 actualizando = true,
                 estaAutenticado = sesion.autenticado,
+                puedeGestionarRecetas = puedeGestionar,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
                 sesionExpirada = false,
             )
@@ -316,6 +328,7 @@ class HomeViewModel @Inject constructor(
                 estado.copy(
                     sesionCerrada = true,
                     estaAutenticado = false,
+                    puedeGestionarRecetas = false,
                     nombreUsuario = "",
                     modo = ModoHome.EXPLORAR,
                     lista = listaPublicaLimpia,
@@ -390,6 +403,7 @@ class HomeViewModel @Inject constructor(
             }
             estado.copy(
                 estaAutenticado = false,
+                puedeGestionarRecetas = false,
                 nombreUsuario = "",
                 actualizando = false,
                 lista = listaSinPrivados,

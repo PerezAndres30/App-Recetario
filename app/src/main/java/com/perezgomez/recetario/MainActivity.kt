@@ -65,9 +65,15 @@ class MainActivity : ComponentActivity() {
             procesarIntentNotificacion(intent)
         }
 
-        // Si hay sesión guardada se abre Home ("Mis recetas") directamente.
-        // Si no hay sesión, se muestra la pantalla de bienvenida (Figma Frame 18).
-        val inicio = if (authRepository.haySesion()) Rutas.HOME else Rutas.BIENVENIDA
+        // Navegación inicial directa según el rol autenticado (sin redirecciones innecesarias):
+        // - Sin sesión -> Bienvenida
+        // - Cocinero -> Mis recetas (HOME)
+        // - Explorador -> Explorar recetas (EXPLORAR)
+        val inicio = when {
+            !authRepository.haySesion() -> Rutas.BIENVENIDA
+            authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true -> Rutas.HOME
+            else -> Rutas.EXPLORAR
+        }
 
         setContent {
             RecetarioTheme {

@@ -212,10 +212,15 @@ fun AppNavHost(
                 onMensajeNavMostrado = { entry.savedStateHandle.set<String>(Rutas.MENSAJE_NAV, null) },
                 onVolver = { navController.popBackStack() },
                 onEditar = { id ->
-                    if (authRepository.haySesion()) {
+                    if (!authRepository.haySesion()) {
+                        navController.navigate(Rutas.LOGIN)
+                    } else if (authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true) {
                         navController.navigate(Rutas.formulario(id))
                     } else {
-                        navController.navigate(Rutas.LOGIN)
+                        navController.currentBackStackEntry?.savedStateHandle?.set(
+                            Rutas.MENSAJE_NAV,
+                            "Acceso denegado: tu rol actual no permite editar recetas.",
+                        )
                     }
                 },
                 onEliminada = { navController.volverConMensaje("Receta eliminada") },

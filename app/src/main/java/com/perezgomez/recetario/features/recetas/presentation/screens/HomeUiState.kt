@@ -21,6 +21,7 @@ data class HomeUiState(
     val modo: ModoHome = ModoHome.EXPLORAR,
     val lista: ListaUi = ListaUi.Cargando,
     val estaAutenticado: Boolean = false,
+    val puedeGestionarRecetas: Boolean = false,
     val nombreUsuario: String = "",
     val likesEnProceso: Set<String> = emptySet(),
     val favoritosEnProceso: Set<String> = emptySet(),

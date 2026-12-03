@@ -37,10 +37,13 @@ class FavoritosViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        FavoritosUiState(
-            nombreUsuario = obtenerSesionActualUseCase().usuario?.nombre.orEmpty(),
-            sinConexion = !observadorConectividad.estaConectado.value,
-        ),
+        obtenerSesionActualUseCase().let { sesion ->
+            FavoritosUiState(
+                nombreUsuario = sesion.usuario?.nombre.orEmpty(),
+                puedeGestionarRecetas = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true,
+                sinConexion = !observadorConectividad.estaConectado.value,
+            )
+        },
     )
     val uiState: StateFlow<FavoritosUiState> = _uiState.asStateFlow()
 
@@ -95,6 +98,7 @@ class FavoritosViewModel @Inject constructor(
                 lista = if (yaHayDatos) it.lista else FavoritosListaUi.Cargando,
                 actualizando = true,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
+                puedeGestionarRecetas = sesion.usuario?.rol?.puedeGestionarRecetas == true,
                 sesionExpirada = false,
             )
         }

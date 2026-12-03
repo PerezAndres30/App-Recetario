@@ -283,11 +283,12 @@ fun HomeContent(
                     onIrAExplorar = onIrAExplorar,
                     onIrAMisRecetas = onIrAMisRecetas,
                     onIrAFavoritos = onIrAFavoritos,
+                    mostrarMisRecetas = state.puedeGestionarRecetas,
                 )
             }
         },
         floatingActionButton = {
-            if (state.estaAutenticado) {
+            if (state.puedeGestionarRecetas) {
                 ExtendedFloatingActionButton(
                     onClick = onNuevaReceta,
                     shape = RoundedCornerShape(50),
@@ -320,6 +321,7 @@ fun HomeContent(
                 ListaUi.Vacia -> EstadoVacioEditorial(
                     esExplorar = esExplorar,
                     estaAutenticado = state.estaAutenticado,
+                    puedeGestionarRecetas = state.puedeGestionarRecetas,
                     onNuevaReceta = onNuevaReceta,
                     onIniciarSesion = onIniciarSesion,
                 )
@@ -412,7 +414,7 @@ fun HomeContent(
                             mostrarFavorito = state.estaAutenticado,
                             esFavorito = esFav,
                             onFavoritoClick = { onFavoritoClick(receta.id) },
-                            puedeEliminar = state.estaAutenticado && receta.esPropia && !esExplorar,
+                            puedeEliminar = state.puedeGestionarRecetas && receta.esPropia && !esExplorar,
                             onEliminarClick = { onEliminarClick(receta) },
                         )
                     }
@@ -426,6 +428,7 @@ fun HomeContent(
 private fun EstadoVacioEditorial(
     esExplorar: Boolean,
     estaAutenticado: Boolean,
+    puedeGestionarRecetas: Boolean,
     onNuevaReceta: () -> Unit,
     onIniciarSesion: () -> Unit,
 ) {
@@ -485,7 +488,7 @@ private fun EstadoVacioEditorial(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            if (estaAutenticado) {
+            if (puedeGestionarRecetas) {
                 Button(
                     onClick = onNuevaReceta,
                     shape = RoundedCornerShape(50),

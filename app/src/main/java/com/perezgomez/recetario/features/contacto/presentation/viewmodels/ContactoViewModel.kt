@@ -36,6 +36,7 @@ class ContactoViewModel @Inject constructor(
         val canales = obtenerCanalesContactoUseCase()
         return ContactoUiState(
             estaAutenticado = sesion.autenticado,
+            rolUsuario = if (sesion.autenticado) sesion.usuario?.rol else null,
             nombre = sesion.usuario?.nombre.orEmpty(),
             correo = sesion.usuario?.correo.orEmpty(),
             correoSoporte = canales.correoSoporte,

@@ -134,12 +134,14 @@ class DetalleViewModel @Inject constructor(
         syncJob = viewModelScope.launch {
             refrescarDetalleUseCase(recetaId)
                 .onSuccess { receta ->
-                    val sesionActiva = obtenerSesionActualUseCase().autenticado
+                    val sesionActual = obtenerSesionActualUseCase()
+                    val sesionActiva = sesionActual.autenticado
+                    val puedeGestionar = sesionActiva && sesionActual.usuario?.rol?.puedeGestionarRecetas == true
                     _uiState.update { estado ->
                         estado.copy(
                             contenido = DetalleContenido.Listo(receta),
                             estaAutenticado = sesionActiva,
-                            esPropietarioVerificado = sesionActiva && receta.esPropia,
+                            esPropietarioVerificado = puedeGestionar && receta.esPropia,
                             followState = construirFollowStateBase(estado.followState, receta, sesionActiva),
                             actualizando = false,
                         )
@@ -458,7 +460,9 @@ class DetalleViewModel @Inject constructor(
         observacionJob = viewModelScope.launch {
             observarDetalleUseCase(recetaId).collect { recetaLocal ->
                 if (recetaLocal == null) return@collect
-                val sesionActiva = obtenerSesionActualUseCase().autenticado
+                val sesionActual = obtenerSesionActualUseCase()
+                val sesionActiva = sesionActual.autenticado
+                val puedeGestionar = sesionActiva && sesionActual.usuario?.rol?.puedeGestionarRecetas == true
                 _uiState.update { estado ->
                     if (estado.eliminada || estado.sesionExpirada) return@update estado
                     val previa = (estado.contenido as? DetalleContenido.Listo)?.receta
@@ -472,7 +476,7 @@ class DetalleViewModel @Inject constructor(
                     estado.copy(
                         contenido = DetalleContenido.Listo(combinada),
                         estaAutenticado = sesionActiva,
-                        esPropietarioVerificado = sesionActiva && combinada.esPropia,
+                        esPropietarioVerificado = puedeGestionar && combinada.esPropia,
                         followState = construirFollowStateBase(estado.followState, combinada, sesionActiva),
                     )
                 }

@@ -512,6 +512,7 @@ fun BarraNavegacionEditorial(
     onIrAExplorar: () -> Unit,
     onIrAMisRecetas: () -> Unit,
     onIrAFavoritos: () -> Unit,
+    mostrarMisRecetas: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -536,13 +537,15 @@ fun BarraNavegacionEditorial(
                     onClick = onIrAExplorar,
                     modifier = Modifier.weight(1f),
                 )
-                ItemNavegacionEditorial(
-                    etiqueta = "Mis recetas",
-                    icono = Icons.AutoMirrored.Filled.MenuBook,
-                    seleccionado = destinoActual == DestinoBarraUsuario.MIS_RECETAS,
-                    onClick = onIrAMisRecetas,
-                    modifier = Modifier.weight(1f),
-                )
+                if (mostrarMisRecetas) {
+                    ItemNavegacionEditorial(
+                        etiqueta = "Mis recetas",
+                        icono = Icons.AutoMirrored.Filled.MenuBook,
+                        seleccionado = destinoActual == DestinoBarraUsuario.MIS_RECETAS,
+                        onClick = onIrAMisRecetas,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 ItemNavegacionEditorial(
                     etiqueta = "Favoritos",
                     icono = Icons.Default.Bookmark,
