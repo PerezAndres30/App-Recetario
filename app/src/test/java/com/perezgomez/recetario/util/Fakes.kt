@@ -16,6 +16,9 @@ import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.follow.data.datasources.local.SeguimientoDao
+import com.perezgomez.recetario.features.follow.data.datasources.local.SeguimientoEntity
+import com.perezgomez.recetario.features.follow.domain.entities.CocineroSeguido
 import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
 import com.perezgomez.recetario.features.follow.domain.repositories.FollowRepository
 import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaConEstadoRow
@@ -489,15 +492,42 @@ class FakeFollowRepository : FollowRepository {
     var mensajeError: String = "Error simulado al actualizar seguimiento"
     var llamadasSeguir: Int = 0
     var llamadasDejarDeSeguir: Int = 0
+    var llamadasRefrescar: Int = 0
+    var llamadasSincronizar: Int = 0
 
     override fun observarEstadoSeguimiento(cocineroId: String): Flow<EstadoSeguimiento> =
         _seguidos.map { conjunto ->
             EstadoSeguimiento(
                 cocineroId = cocineroId,
                 siguiendo = cocineroId in conjunto,
-                esSimulado = true,
+                esSimulado = false,
             )
         }
+
+    override fun observarSeguidos(): Flow<List<CocineroSeguido>> =
+        _seguidos.map { conjunto ->
+            conjunto.map { CocineroSeguido(autorId = it) }
+        }
+
+    override suspend fun refrescarEstadoSeguimiento(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasRefrescar++
+        if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
+        if (deberiaFallar) return Result.failure(AppException(mensajeError))
+        return Result.success(
+            EstadoSeguimiento(
+                cocineroId = cocineroId,
+                siguiendo = cocineroId in _seguidos.value,
+                esSimulado = false,
+            ),
+        )
+    }
+
+    override suspend fun sincronizarSeguidos(): Result<List<CocineroSeguido>> {
+        llamadasSincronizar++
+        if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
+        if (deberiaFallar) return Result.failure(AppException(mensajeError))
+        return Result.success(_seguidos.value.map { CocineroSeguido(autorId = it) })
+    }
 
     override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> {
         llamadasSeguir++
@@ -505,7 +535,7 @@ class FakeFollowRepository : FollowRepository {
         if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
         if (deberiaFallar) return Result.failure(AppException(mensajeError))
         _seguidos.update { it + cocineroId }
-        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = true, esSimulado = true))
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = true, esSimulado = false))
     }
 
     override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> {
@@ -514,7 +544,45 @@ class FakeFollowRepository : FollowRepository {
         if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
         if (deberiaFallar) return Result.failure(AppException(mensajeError))
         _seguidos.update { it - cocineroId }
-        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = false, esSimulado = true))
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = false, esSimulado = false))
+    }
+}
+
+/** Implementación en memoria de [SeguimientoDao] para pruebas unitarias JVM. */
+class FakeSeguimientoDao : SeguimientoDao {
+    private val items = MutableStateFlow<Map<Pair<String, String>, SeguimientoEntity>>(emptyMap())
+
+    override fun observarSeguimiento(actorKey: String, autorId: String): Flow<SeguimientoEntity?> =
+        items.map { it[actorKey to autorId] }
+
+    override fun observarSeguidos(actorKey: String): Flow<List<SeguimientoEntity>> =
+        items.map { mapa ->
+            mapa.values
+                .filter { it.actorKey == actorKey }
+                .sortedWith(compareByDescending<SeguimientoEntity> { it.siguiendoDesde }.thenBy { it.autorId })
+        }
+
+    override suspend fun obtenerSeguimiento(actorKey: String, autorId: String): SeguimientoEntity? =
+        items.value[actorKey to autorId]
+
+    override suspend fun upsert(item: SeguimientoEntity) {
+        items.update { it + ((item.actorKey to item.autorId) to item) }
+    }
+
+    override suspend fun upsertTodos(items: List<SeguimientoEntity>) {
+        this.items.update { actual ->
+            val copia = actual.toMutableMap()
+            items.forEach { copia[it.actorKey to it.autorId] = it }
+            copia
+        }
+    }
+
+    override suspend fun eliminar(actorKey: String, autorId: String) {
+        items.update { it - (actorKey to autorId) }
+    }
+
+    override suspend fun eliminarDeActor(actorKey: String) {
+        items.update { mapa -> mapa.filterKeys { (actor, _) -> actor != actorKey } }
     }
 }
 
@@ -536,6 +604,7 @@ class FakeRecetaDao : RecetaDao {
             esFavorito = estado?.esFavorito,
             leDiLike = estado?.leDiLike,
             favorita = estado?.favorita,
+            siguiendoAutor = estado?.siguiendoAutor,
         )
     }
 
@@ -634,6 +703,17 @@ class FakeRecetaDao : RecetaDao {
         state.update { snap ->
             val actual = snap.recetas[recetaId] ?: return@update snap
             snap.copy(recetas = snap.recetas + (recetaId to actual.copy(likesCount = likesCount)))
+        }
+    }
+
+    override suspend fun actualizarSiguiendoPorAutor(actorKey: String, autorId: String, siguiendo: Boolean) {
+        state.update { snap ->
+            val idsAutor = snap.recetas.values.filter { it.autorId == autorId }.map { it.id }.toSet()
+            snap.copy(
+                estados = snap.estados.mapValues { (k, e) ->
+                    if (k.first == actorKey && k.second in idsAutor) e.copy(siguiendoAutor = siguiendo) else e
+                },
+            )
         }
     }
 

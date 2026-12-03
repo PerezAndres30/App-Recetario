@@ -8,6 +8,7 @@ import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCas
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.RefrescarEstadoSeguimientoUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
@@ -76,6 +77,7 @@ class DetalleHardwareTest {
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, authRepository),
         eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, authRepository),
         observarEstadoSeguimientoUseCase = ObservarEstadoSeguimientoUseCase(followRepository, authRepository),
+        refrescarEstadoSeguimientoUseCase = RefrescarEstadoSeguimientoUseCase(followRepository, authRepository),
         seguirCocineroUseCase = SeguirCocineroUseCase(followRepository, authRepository),
         dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(followRepository, authRepository),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(authRepository),

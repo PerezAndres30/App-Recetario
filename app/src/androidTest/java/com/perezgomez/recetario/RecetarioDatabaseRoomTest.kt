@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.perezgomez.recetario.core.database.RecetarioDatabase
 import com.perezgomez.recetario.core.database.RecetarioTypeConverters
+import com.perezgomez.recetario.features.follow.data.datasources.local.SeguimientoEntity
 import com.perezgomez.recetario.features.recetas.data.datasources.local.IngredienteLocal
 import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaDao
 import com.perezgomez.recetario.features.recetas.data.datasources.local.toDomain
@@ -272,16 +273,16 @@ class RecetarioDatabaseRoomTest {
         }
         v1Helper.close()
 
-        // 2) Abrir con Room v2 usando exclusivamente MIGRATION_1_2 (sin fallback destructivo)
+        // 2) Abrir con Room v3 usando exclusivamente MIGRATION_1_2 y MIGRATION_2_3 (sin fallback destructivo)
         val dbMigrada = Room.databaseBuilder(context, RecetarioDatabase::class.java, dbName)
-            .addMigrations(RecetarioDatabase.MIGRATION_1_2)
+            .addMigrations(RecetarioDatabase.MIGRATION_1_2, RecetarioDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
 
         try {
             val daoMigrado = dbMigrada.recetaDao()
 
-            // Room validó automáticamente el esquema completo v2 al abrir la BD.
+            // Room validó automáticamente el esquema completo v3 al abrir la BD.
             // Verificar que la receta v1, sus ingredientes, pasos y estado privado se conservaron intactos:
             val recetaMigrada = daoMigrado.observarPorId("r-v1-legacy", "USER#ana").first()?.toDomain()
             assertNotNull(recetaMigrada)
@@ -291,6 +292,7 @@ class RecetarioDatabaseRoomTest {
             assertTrue(recetaMigrada.esPropia)
             assertTrue(recetaMigrada.esFavorito)
             assertTrue(recetaMigrada.leDiLike)
+            assertFalse(recetaMigrada.siguiendoAutor)
             assertEquals(2, recetaMigrada.ingredientes.size)
             assertEquals(Ingrediente("Chile poblano", "4", "piezas"), recetaMigrada.ingredientes[0])
             assertEquals(Ingrediente("Queso panela", "200", "g"), recetaMigrada.ingredientes[1])
@@ -307,6 +309,7 @@ class RecetarioDatabaseRoomTest {
             assertFalse(vistaVisitante!!.esPropia)
             assertFalse(vistaVisitante.esFavorito)
             assertFalse(vistaVisitante.leDiLike)
+            assertFalse(vistaVisitante.siguiendoAutor)
 
             // También es posible guardar nuevas recetas con autorId y autorNombre en la BD migrada
             val nuevaConAutor = recetaEjemplo("r-v2-nueva", "Enfrijoladas de Autor")
@@ -319,6 +322,132 @@ class RecetarioDatabaseRoomTest {
             assertEquals("Chef Autor r-v2-nueva", recuperadaV2?.autorNombre)
         } finally {
             dbMigrada.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun test06_migracionV2AV3_preservaDatos_consistenciaEntreRecetasYPersistenciaTrasReinicio() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "recetario_migration_v2_v3_test.db"
+        context.deleteDatabase(dbName)
+
+        val converters = RecetarioTypeConverters()
+        val ingredientesJson = converters.fromIngredientesList(
+            listOf(IngredienteLocal("Masa", "500", "g")),
+        )
+        val pasosJson = converters.fromPasosList(
+            listOf("Preparar la mezcla y cocinar a fuego medio."),
+        )
+
+        // 1) Crear físicamente la base de datos SQLite en versión 2 (esquema exacto pre-Follow remoto)
+        val v2Helper = object : SQLiteOpenHelper(context, dbName, null, 2) {
+            override fun onCreate(db: SQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recetas` (`id` TEXT NOT NULL, `titulo` TEXT NOT NULL, `descripcion` TEXT NOT NULL, `categoria` TEXT NOT NULL, `tiempoMinutos` INTEGER NOT NULL, `porciones` INTEGER NOT NULL, `ingredientes` TEXT NOT NULL, `pasos` TEXT NOT NULL, `creadaEn` TEXT NOT NULL, `actualizadaEn` TEXT NOT NULL, `imagenUrl` TEXT, `imagenPublicId` TEXT, `likesCount` INTEGER NOT NULL, `enCatalogoPublico` INTEGER NOT NULL, `actualizadoLocalEn` INTEGER NOT NULL, `autorId` TEXT, `autorNombre` TEXT, PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `receta_estado_usuario` (`actorKey` TEXT NOT NULL, `recetaId` TEXT NOT NULL, `esPropia` INTEGER NOT NULL, `esFavorito` INTEGER NOT NULL, `leDiLike` INTEGER NOT NULL, `favorita` INTEGER NOT NULL, `enMisRecetas` INTEGER NOT NULL, `enFavoritos` INTEGER NOT NULL, PRIMARY KEY(`actorKey`, `recetaId`), FOREIGN KEY(`recetaId`) REFERENCES `recetas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_receta_estado_usuario_recetaId` ON `receta_estado_usuario` (`recetaId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_receta_estado_usuario_actorKey_esPropia_enMisRecetas` ON `receta_estado_usuario` (`actorKey`, `esPropia`, `enMisRecetas`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_receta_estado_usuario_actorKey_esFavorito_enFavoritos` ON `receta_estado_usuario` (`actorKey`, `esFavorito`, `enFavoritos`)")
+            }
+
+            override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+
+        v2Helper.writableDatabase.use { dbV2 ->
+            fun insertarRecetaV2(id: String, titulo: String, autorId: String, autorNombre: String) {
+                dbV2.execSQL(
+                    """
+                    INSERT INTO recetas (
+                        id, titulo, descripcion, categoria, tiempoMinutos, porciones,
+                        ingredientes, pasos, creadaEn, actualizadaEn, imagenUrl, imagenPublicId,
+                        likesCount, enCatalogoPublico, actualizadoLocalEn, autorId, autorNombre
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                    arrayOf(
+                        id, titulo, "Desc $titulo", "comida", 30, 4,
+                        ingredientesJson, pasosJson,
+                        "2026-12-01T10:00:00Z", "2026-12-02T10:00:00Z",
+                        null, null, 8, 1, 1_700_000_000_000L, autorId, autorNombre,
+                    ),
+                )
+                dbV2.execSQL(
+                    """
+                    INSERT INTO receta_estado_usuario (
+                        actorKey, recetaId, esPropia, esFavorito, leDiLike, favorita, enMisRecetas, enFavoritos
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                    arrayOf("USER#ana", id, 0, 1, 0, 0, 0, 1),
+                )
+            }
+
+            // Dos recetas del mismo autor y una de otro autor
+            insertarRecetaV2("r-sofia-1", "Mole de Sofía", "chef-sofia", "Chef Sofía")
+            insertarRecetaV2("r-sofia-2", "Enchiladas de Sofía", "chef-sofia", "Chef Sofía")
+            insertarRecetaV2("r-luis-1", "Pozole de Luis", "chef-luis", "Chef Luis")
+        }
+        v2Helper.close()
+
+        // 2) Abrir con Room v3 usando exclusivamente MIGRATION_2_3 (sin fallback destructivo)
+        val dbV3 = Room.databaseBuilder(context, RecetarioDatabase::class.java, dbName)
+            .addMigrations(RecetarioDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val recetaDaoV3 = dbV3.recetaDao()
+            val seguimientoDaoV3 = dbV3.seguimientoDao()
+
+            // Datos v2 intactos y siguiendoAutor = false por defecto
+            val sofia1Inicial = recetaDaoV3.observarPorId("r-sofia-1", "USER#ana").first()?.toDomain()
+            assertNotNull(sofia1Inicial)
+            assertEquals("chef-sofia", sofia1Inicial!!.autorId)
+            assertEquals("Chef Sofía", sofia1Inicial.autorNombre)
+            assertTrue(sofia1Inicial.esFavorito)
+            assertFalse(sofia1Inicial.siguiendoAutor)
+
+            // Confirmar seguimiento a chef-sofia -> consistencia en ambas recetas del mismo autor
+            seguimientoDaoV3.upsert(
+                SeguimientoEntity(
+                    actorKey = "USER#ana",
+                    autorId = "chef-sofia",
+                    autorNombre = "Chef Sofía",
+                    siguiendoDesde = "2026-12-03T12:00:00Z",
+                    actualizadoLocalEn = 1_700_000_001_000L,
+                ),
+            )
+            recetaDaoV3.actualizarSiguiendoPorAutor("USER#ana", "chef-sofia", siguiendo = true)
+
+            assertTrue(recetaDaoV3.observarPorId("r-sofia-1", "USER#ana").first()!!.toDomain().siguiendoAutor)
+            assertTrue(recetaDaoV3.observarPorId("r-sofia-2", "USER#ana").first()!!.toDomain().siguiendoAutor)
+            assertFalse(recetaDaoV3.observarPorId("r-luis-1", "USER#ana").first()!!.toDomain().siguiendoAutor)
+
+            // Aislamiento de usuario: USER#otro y ANON no heredan el seguimiento de USER#ana
+            assertNull(seguimientoDaoV3.observarSeguimiento("USER#otro", "chef-sofia").first())
+            assertFalse(recetaDaoV3.observarPorId("r-sofia-1", "USER#otro").first()!!.toDomain().siguiendoAutor)
+            assertFalse(recetaDaoV3.observarPorId("r-sofia-1", "ANON").first()!!.toDomain().siguiendoAutor)
+        } finally {
+            dbV3.close()
+        }
+
+        // 3) Simular reinicio completo de la app reabriendo la BD desde disco
+        val dbTrasReinicio = Room.databaseBuilder(context, RecetarioDatabase::class.java, dbName)
+            .addMigrations(RecetarioDatabase.MIGRATION_2_3)
+            .allowMainThreadQueries()
+            .build()
+
+        try {
+            val segPersistido = dbTrasReinicio.seguimientoDao().observarSeguimiento("USER#ana", "chef-sofia").first()
+            assertNotNull(segPersistido)
+            assertEquals("Chef Sofía", segPersistido?.autorNombre)
+            assertTrue(dbTrasReinicio.recetaDao().observarPorId("r-sofia-1", "USER#ana").first()!!.toDomain().siguiendoAutor)
+            assertTrue(dbTrasReinicio.recetaDao().observarPorId("r-sofia-2", "USER#ana").first()!!.toDomain().siguiendoAutor)
+            assertFalse(dbTrasReinicio.recetaDao().observarPorId("r-luis-1", "USER#ana").first()!!.toDomain().siguiendoAutor)
+        } finally {
+            dbTrasReinicio.close()
             context.deleteDatabase(dbName)
         }
     }

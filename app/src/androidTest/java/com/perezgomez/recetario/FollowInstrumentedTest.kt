@@ -105,11 +105,12 @@ class FollowInstrumentedTest {
         composeRule.onNodeWithText("Seguir").assertIsDisplayed()
         guardarCaptura("u4_follow_01_detalle_seguir.png")
 
-        // 2) Pulsar "Seguir" -> cambia reactivamente a "Siguiendo" sin presentarlo como confirmado por servidor
+        // 2) Pulsar "Seguir" -> cambia reactivamente a "Siguiendo" con confirmación real (sin sufijo simulado)
         composeRule.onNodeWithText("Seguir").performClick()
         esperarTexto("Siguiendo")
         composeRule.onNodeWithText("Siguiendo").assertIsDisplayed()
-        guardarCaptura("u4_follow_02_detalle_siguiendo.png")
+        composeRule.onNodeWithText("Siguiendo a Chef Sofía").assertIsDisplayed()
+        guardarCaptura("u4_follow_real_01_siguiendo.png")
 
         // 3) Pulsar "Siguiendo" -> vuelve a "Seguir"
         composeRule.onNodeWithText("Siguiendo").performClick()

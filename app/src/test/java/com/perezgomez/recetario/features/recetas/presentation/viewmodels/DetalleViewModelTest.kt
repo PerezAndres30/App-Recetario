@@ -7,6 +7,7 @@ import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCas
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.RefrescarEstadoSeguimientoUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
@@ -100,6 +101,7 @@ class DetalleViewModelTest {
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
         eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, auth),
         observarEstadoSeguimientoUseCase = ObservarEstadoSeguimientoUseCase(follow, auth),
+        refrescarEstadoSeguimientoUseCase = RefrescarEstadoSeguimientoUseCase(follow, auth),
         seguirCocineroUseCase = SeguirCocineroUseCase(follow, auth),
         dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(follow, auth),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
@@ -387,10 +389,10 @@ class DetalleViewModelTest {
         assertTrue(vm.uiState.value.contenido is DetalleContenido.Error)
     }
 
-    // ================= PRUEBAS DE FOLLOW (UNIDAD 4 · FASE 3) =================
+    // ================= PRUEBAS DE FOLLOW (UNIDAD 4 · INTEGRACIÓN REAL) =================
 
     @Test
-    fun follow_cocineroAOtroAutor_seguirYDejarDeSeguirActualizaReactivamenteSinPresentarConfirmacionServidor() = runTest {
+    fun follow_cocineroAOtroAutor_seguirYDejarDeSeguirActualizaReactivamenteConConfirmacionReal() = runTest {
         val vm = crearViewModel("receta-global-100")
         vm.cargar()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
@@ -398,16 +400,18 @@ class DetalleViewModelTest {
         assertTrue(vm.uiState.value.followState.puedeSeguir)
         assertEquals("Chef Sofía", vm.uiState.value.followState.nombreAutor)
         assertFalse(vm.uiState.value.followState.siguiendo)
+        assertFalse(vm.uiState.value.followState.esSimulado)
+        assertTrue(followRepository.llamadasRefrescar >= 1)
 
-        // Seguir
+        // Seguir (respuesta real confirmada por servidor)
         vm.onToggleSeguir()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(1, followRepository.llamadasSeguir)
         assertTrue(vm.uiState.value.followState.siguiendo)
-        assertTrue(vm.uiState.value.followState.esSimulado)
+        assertFalse(vm.uiState.value.followState.esSimulado)
         assertFalse(vm.uiState.value.followState.cargando)
-        assertTrue(vm.uiState.value.mensaje?.contains("simulación local") == true)
+        assertEquals("Siguiendo a Chef Sofía", vm.uiState.value.mensaje)
 
         // Dejar de seguir
         vm.onToggleSeguir()
@@ -416,6 +420,7 @@ class DetalleViewModelTest {
         assertEquals(1, followRepository.llamadasDejarDeSeguir)
         assertFalse(vm.uiState.value.followState.siguiendo)
         assertFalse(vm.uiState.value.followState.cargando)
+        assertEquals("Dejaste de seguir a Chef Sofía", vm.uiState.value.mensaje)
     }
 
     @Test

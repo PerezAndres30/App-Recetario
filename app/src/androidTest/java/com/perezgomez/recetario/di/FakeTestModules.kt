@@ -15,6 +15,7 @@ import com.perezgomez.recetario.features.contacto.domain.entities.CanalesContact
 import com.perezgomez.recetario.features.contacto.domain.entities.SolicitudContacto
 import com.perezgomez.recetario.features.contacto.domain.repositories.ContactoRepository
 import com.perezgomez.recetario.features.follow.di.FollowModule
+import com.perezgomez.recetario.features.follow.domain.entities.CocineroSeguido
 import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
 import com.perezgomez.recetario.features.follow.domain.repositories.FollowRepository
 import com.perezgomez.recetario.features.recetas.di.RecetasRepositoryModule
@@ -380,9 +381,37 @@ class FakeAndroidFollowRepository @Inject constructor(
             EstadoSeguimiento(
                 cocineroId = cocineroId,
                 siguiendo = mapa[userId]?.contains(cocineroId) == true,
-                esSimulado = true,
+                esSimulado = false,
             )
         }
+    }
+
+    override fun observarSeguidos(): Flow<List<CocineroSeguido>> {
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return flowOf(emptyList())
+        return seguidosPorUsuario.map { mapa ->
+            mapa[userId].orEmpty().map { CocineroSeguido(autorId = it) }
+        }
+    }
+
+    override suspend fun refrescarEstadoSeguimiento(cocineroId: String): Result<EstadoSeguimiento> {
+        if (simularError) return Result.failure(AppException(mensajeError))
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return Result.failure(AppException("Inicia sesión para seguir a otros cocineros."))
+        return Result.success(
+            EstadoSeguimiento(
+                cocineroId = cocineroId,
+                siguiendo = seguidosPorUsuario.value[userId]?.contains(cocineroId) == true,
+                esSimulado = false,
+            ),
+        )
+    }
+
+    override suspend fun sincronizarSeguidos(): Result<List<CocineroSeguido>> {
+        if (simularError) return Result.failure(AppException(mensajeError))
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return Result.failure(AppException("Inicia sesión para seguir a otros cocineros."))
+        return Result.success(seguidosPorUsuario.value[userId].orEmpty().map { CocineroSeguido(autorId = it) })
     }
 
     override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> = actualizar(cocineroId, true)
@@ -398,7 +427,7 @@ class FakeAndroidFollowRepository @Inject constructor(
             val actuales = mapa[userId].orEmpty()
             mapa + (userId to if (seguir) actuales + cocineroId else actuales - cocineroId)
         }
-        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = seguir, esSimulado = true))
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = seguir, esSimulado = false))
     }
 }
 
