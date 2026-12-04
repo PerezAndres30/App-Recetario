@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -941,7 +942,7 @@ private fun SeccionTemporizadorCocina(
 ) {
     val minutos = temporizadorState.segundosRestantes / 60
     val segundos = temporizadorState.segundosRestantes % 60
-    val tiempoFormateado = String.format("%02d:%02d", minutos, segundos)
+    val tiempoFormateado = String.format(Locale.ROOT, "%02d:%02d", minutos, segundos)
 
     Surface(
         shape = RoundedCornerShape(20.dp),
