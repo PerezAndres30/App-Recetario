@@ -256,4 +256,57 @@ class FcmInstrumentedTest {
             tokenResultado.isSuccess && (tokenResultado.getOrNull()?.length ?: 0) >= 10,
         )
     }
+
+    @Test
+    fun test05_cierreDeSesionCancelaNotificacionesActivasEIgnoraDeepLinkPrivadoSinSesion() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            instrumentation.uiAutomation.grantRuntimePermission(
+                context.packageName,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.cancelAll()
+
+        // 1) Con sesión activa se muestra una notificación real de nueva receta
+        authRepository.establecerSesion(Usuario("user-1", "Chef Carlos", "carlos@test.com"))
+        notificadorSistema.avisarNuevaReceta(
+            recetaId = "receta-comunitaria-1",
+            titulo = "Chef Sofía publicó una receta",
+            cuerpo = "Mole Poblano Comunitario",
+        )
+        Thread.sleep(400)
+        assertTrue(
+            "Debe existir al menos una notificación activa antes de cerrar sesión",
+            manager.activeNotifications.any { it.packageName == context.packageName },
+        )
+
+        // 2) Al pulsar cerrar sesión, se invoca desasociación FCM y se cancelan las notificaciones de la barra
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        composeRule.waitForIdle()
+        esperarTexto("Chilaquiles Rojos Caseros")
+        composeRule.onNodeWithContentDescription("Cerrar sesión").performClick()
+        esperarTexto("Explorar como visitante")
+        Thread.sleep(400)
+        assertEquals(1, fcmRepository.llamadasDesasociar)
+        assertTrue(
+            "Al cerrar sesión deben cancelarse las notificaciones activas de la cuenta anterior",
+            manager.activeNotifications.none { it.packageName == context.packageName },
+        )
+        scenario?.close()
+        scenario = null
+
+        // 3) Si el usuario (ya sin sesión) abre un Intent con extras privados NUEVA_RECETA, NO navega al detalle
+        val intentObsoleto = Intent(context, MainActivity::class.java).apply {
+            putExtra(NotificacionPushParser.CLAVE_RECETA_ID, "receta-comunitaria-1")
+            putExtra(NotificacionPushParser.CLAVE_TIPO, "NUEVA_RECETA")
+        }
+        scenario = ActivityScenario.launch(intentObsoleto)
+        composeRule.waitForIdle()
+        esperarTexto("Explorar como visitante")
+        composeRule.onNodeWithText("Explorar como visitante").assertIsDisplayed()
+        assertTrue(fcmRepository.llamadasProcesarPendiente >= 1)
+    }
 }

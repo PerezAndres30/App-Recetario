@@ -81,7 +81,11 @@ class FavoritosViewModelTest {
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
         cerrarSesionUseCase = CerrarSesionUseCase(auth),
-        desasociarDispositivoFcmUseCase = DesasociarDispositivoFcmUseCase(fcm, auth),
+        desasociarDispositivoFcmUseCase = DesasociarDispositivoFcmUseCase(
+            fcm,
+            auth,
+            com.perezgomez.recetario.util.FakeNotificadorSistema(),
+        ),
         observadorConectividad = red,
     )
 

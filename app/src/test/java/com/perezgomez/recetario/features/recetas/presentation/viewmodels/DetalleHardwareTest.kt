@@ -82,6 +82,11 @@ class DetalleHardwareTest {
         dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(followRepository, authRepository),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(authRepository),
         cerrarSesionUseCase = CerrarSesionUseCase(authRepository),
+        desasociarDispositivoFcmUseCase = com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase(
+            com.perezgomez.recetario.util.FakeDispositivoFcmRepository(),
+            authRepository,
+            com.perezgomez.recetario.util.FakeNotificadorSistema(),
+        ),
         recetaTtsService = fakeTtsService,
         reconocedorVozEngine = fakeVozEngine,
         vibradorEngine = fakeVibradorEngine,

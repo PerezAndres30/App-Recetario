@@ -735,6 +735,16 @@ class FakeRecetaDao : RecetaDao {
         }
     }
 
+    override suspend fun desmarcarSiguiendoDeActor(actorKey: String) {
+        state.update { snap ->
+            snap.copy(
+                estados = snap.estados.mapValues { (k, e) ->
+                    if (k.first == actorKey) e.copy(siguiendoAutor = false) else e
+                },
+            )
+        }
+    }
+
     override suspend fun eliminarReceta(id: String) {
         state.update { snap ->
             snap.copy(
@@ -859,11 +869,26 @@ class FakeVibradorEngine(
     }
 }
 
+class FakeNotificadorSistema : com.perezgomez.recetario.core.notificaciones.domain.NotificadorSistema {
+    var llamadasCancelarTodas = 0
+    override fun avisarLikes(nuevos: List<com.perezgomez.recetario.core.notificaciones.domain.LikeNuevo>) = Unit
+    override fun avisarRecomendacion(receta: Receta) = Unit
+    override fun avisarNuevaReceta(recetaId: String?, titulo: String, cuerpo: String) = Unit
+    override fun avisarPushLike(recetaId: String?, titulo: String, cuerpo: String) = Unit
+    override fun cancelarTodas() {
+        llamadasCancelarTodas++
+    }
+}
+
 class FakeFcmTokenProvider(
     var tokenActual: String = "fcm-token-dispositivo-1234567890",
     var deberiaFallar: Boolean = false,
+    var deberiaFallarEliminar: Boolean = false,
+    var tokenTrasEliminar: String? = null,
 ) : FcmTokenProvider {
     var llamadasObtener = 0
+    var llamadasEliminar = 0
+
     override suspend fun obtenerTokenActual(): Result<String> {
         llamadasObtener++
         return if (deberiaFallar) {
@@ -872,21 +897,38 @@ class FakeFcmTokenProvider(
             Result.success(tokenActual)
         }
     }
+
+    override suspend fun eliminarTokenLocal(): Result<Unit> {
+        llamadasEliminar++
+        return if (deberiaFallarEliminar) {
+            Result.failure(AppException("No se pudo invalidar el token FCM sin conexión."))
+        } else {
+            tokenTrasEliminar?.let { tokenActual = it }
+            Result.success(Unit)
+        }
+    }
 }
 
 class FakeFcmTokenStorage : FcmTokenStorage {
     var registrado: String? = null
     var usuario: String? = null
     var ultimoConocido: String? = null
+    var pendienteInvalidacion: Boolean = false
 
     override fun tokenRegistrado(): String? = registrado
     override fun usuarioAsociado(): String? = usuario
     override fun ultimoTokenConocido(): String? = ultimoConocido
+    override fun invalidacionPendiente(): Boolean = pendienteInvalidacion
     override fun guardarUltimoTokenConocido(token: String) { ultimoConocido = token }
+    override fun limpiarUltimoTokenConocido() { ultimoConocido = null }
     override fun marcarRegistrado(userId: String, token: String) {
         usuario = userId
         registrado = token
         ultimoConocido = token
+        pendienteInvalidacion = false
+    }
+    override fun marcarInvalidacionPendiente(pendiente: Boolean) {
+        pendienteInvalidacion = pendiente
     }
     override fun limpiarRegistro() {
         usuario = null
@@ -901,6 +943,9 @@ class FakeDispositivoFcmRepository : DispositivoFcmRepository {
     var llamadasRegistrar = 0
     var llamadasActualizarToken = 0
     var llamadasDesasociar = 0
+    var llamadasProcesarPendiente = 0
+    var llamadasInvalidarPorExpiracion = 0
+    var llamadasMarcarPendiente = 0
     var llamadasLimpiarLocal = 0
     var ultimoTokenActualizado: String? = null
     var deberiaFallar = false
@@ -938,6 +983,26 @@ class FakeDispositivoFcmRepository : DispositivoFcmRepository {
         } else {
             Result.success(Unit)
         }
+    }
+
+    override suspend fun procesarInvalidacionPendiente(): Result<Unit> {
+        llamadasProcesarPendiente++
+        return if (deberiaFallar) {
+            Result.failure(AppException("Error simulado al procesar invalidación pendiente"))
+        } else {
+            Result.success(Unit)
+        }
+    }
+
+    override suspend fun invalidarPorSesionExpirada(): Result<Unit> {
+        llamadasInvalidarPorExpiracion++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return Result.success(Unit)
+    }
+
+    override fun marcarInvalidacionPendiente() {
+        llamadasMarcarPendiente++
+        _estado.value = EstadoRegistroFcm.INACTIVO
     }
 
     override fun limpiarEstadoLocal() {

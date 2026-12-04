@@ -24,6 +24,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -260,10 +261,144 @@ class RemoteDispositivoFcmRepositoryTest {
         assertEquals("u1", tokenStorage.usuarioAsociado())
 
         lanzarIoException = true
+        tokenProvider.deberiaFallarEliminar = true
         val res = repository.desasociarDispositivoActual()
         assertTrue(res.isFailure)
         assertNull(tokenStorage.usuarioAsociado())
         assertNull(tokenStorage.tokenRegistrado())
+        assertTrue(tokenStorage.invalidacionPendiente())
         assertEquals(EstadoRegistroFcm.INACTIVO, repository.estadoSincronizacion.value)
+    }
+
+    @Test
+    fun falloDeleteDevicesConRed_invocaDeleteTokenYCompletaRevocacionSinMarcaPendiente() = runTest {
+        sessionStorage.guardarSesion("jwt-u1", Usuario("u1", "Chef Ana", "ana@test.com"))
+        assertTrue(repository.registrarDispositivoActual().isSuccess)
+        peticiones.clear()
+
+        codigoDelete = 500
+        val res = repository.desasociarDispositivoActual()
+
+        assertTrue(res.isFailure)
+        assertEquals(1, tokenProvider.llamadasEliminar)
+        assertFalse(tokenStorage.invalidacionPendiente())
+        assertNull(tokenStorage.tokenRegistrado())
+        assertNull(tokenStorage.ultimoTokenConocido())
+    }
+
+    @Test
+    fun cierreDeSesionOffline_procesaInvalidacionPendienteAlReconectarSinSesionYSinConservarJwt() = runTest {
+        sessionStorage.guardarSesion("jwt-u1", Usuario("u1", "Chef Ana", "ana@test.com"))
+        assertTrue(repository.registrarDispositivoActual().isSuccess)
+        peticiones.clear()
+
+        // 1) Logout completamente offline: DELETE /devices y deleteToken() fallan
+        lanzarIoException = true
+        tokenProvider.deberiaFallarEliminar = true
+        assertTrue(repository.desasociarDispositivoActual().isFailure)
+        // Sesión y JWT se borran inmediatamente (nunca se retiene JWT)
+        sessionStorage.limpiar()
+        assertTrue(tokenStorage.invalidacionPendiente())
+        assertEquals(1, tokenProvider.llamadasEliminar)
+
+        // 2) Al recuperar conexión estando como visitante (sin JWT), se revoca el token localmente sin HTTP
+        peticiones.clear()
+        lanzarIoException = false
+        tokenProvider.deberiaFallarEliminar = false
+        assertTrue(repository.procesarInvalidacionPendiente().isSuccess)
+        assertEquals(2, tokenProvider.llamadasEliminar)
+        assertFalse(tokenStorage.invalidacionPendiente())
+        assertTrue(peticiones.isEmpty())
+    }
+
+    @Test
+    fun jwtExpirado401_invalidaTokenLocalSinLlamarDeleteDevices() = runTest {
+        sessionStorage.guardarSesion("jwt-expirado", Usuario("u1", "Chef Ana", "ana@test.com"))
+        assertTrue(repository.registrarDispositivoActual().isSuccess)
+        peticiones.clear()
+
+        // Al expirar el JWT se limpia sesión y se invoca invalidarPorSesionExpirada()
+        sessionStorage.limpiar()
+        assertTrue(repository.invalidarPorSesionExpirada().isSuccess)
+
+        assertTrue(peticiones.isEmpty())
+        assertEquals(1, tokenProvider.llamadasEliminar)
+        assertFalse(tokenStorage.invalidacionPendiente())
+        assertNull(tokenStorage.tokenRegistrado())
+    }
+
+    @Test
+    fun cambioDeCuentaSinDesasociacionPrevia_rotaTokenAntesDeRegistrarNuevaCuenta() = runTest {
+        // Cuenta 1 registrada con token T1
+        sessionStorage.guardarSesion("jwt-u1", Usuario("u1", "Chef Ana", "ana@test.com"))
+        assertTrue(repository.registrarDispositivoActual().isSuccess)
+        assertEquals("u1", tokenStorage.usuarioAsociado())
+        peticiones.clear()
+
+        // Cuenta 2 inicia sesión sin haberse podido ejecutar DELETE /devices de u1
+        tokenProvider.tokenTrasEliminar = "fcm-token-rotado-para-u2-99999"
+        sessionStorage.guardarSesion("jwt-u2", Usuario("u2", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR))
+        assertTrue(repository.registrarDispositivoActual().isSuccess)
+
+        // Debe haber revocado T1 antes de registrar el nuevo token T2 para u2
+        assertEquals(1, tokenProvider.llamadasEliminar)
+        assertEquals("u2", tokenStorage.usuarioAsociado())
+        assertEquals("fcm-token-rotado-para-u2-99999", tokenStorage.tokenRegistrado())
+        assertEquals(1, peticiones.size)
+        assertEquals("POST", peticiones[0].metodo)
+        assertEquals("Bearer jwt-u2", peticiones[0].authHeader)
+        assertTrue(peticiones[0].body.contains("fcm-token-rotado-para-u2-99999"))
+    }
+
+    @Test
+    fun desasociarConTokenDesconocido_noEnviaDeleteDevicesSinQueryYRevocaLocalmente() = runTest {
+        sessionStorage.guardarSesion("jwt-u1", Usuario("u1", "Chef Ana", "ana@test.com"))
+        tokenProvider.deberiaFallar = true
+
+        assertTrue(repository.desasociarDispositivoActual().isSuccess)
+
+        // Nunca debe enviar DELETE /devices sin ?token= para no borrar otros dispositivos del usuario
+        assertTrue(peticiones.isEmpty())
+        assertEquals(1, tokenProvider.llamadasEliminar)
+        assertFalse(tokenStorage.invalidacionPendiente())
+    }
+
+    @Test
+    fun condicionDeCarrera_cierreDeSesionDuranteRegistroEnVuelo_noMarcaRegistradoYRevoca() = runTest {
+        sessionStorage.guardarSesion("jwt-u1", Usuario("u1", "Chef Ana", "ana@test.com"))
+
+        // Simulamos un proveedor/red donde el cierre de sesión limpia la sesión mientras POST /devices corre
+        val interceptorConCarrera = Interceptor { chain ->
+            val req = chain.request()
+            // Justo antes de devolver 200 OK de POST /devices, el usuario cierra sesión
+            sessionStorage.limpiar()
+            repository.limpiarEstadoLocal()
+            respuesta(req, 200, """{"ok":true}""")
+        }
+        val clientCarrera = OkHttpClient.Builder()
+            .addInterceptor(AuthInterceptor(sessionStorage, visitorStorage))
+            .addInterceptor(interceptorConCarrera)
+            .build()
+        val apiCarrera = Retrofit.Builder()
+            .baseUrl("http://localhost/")
+            .client(clientCarrera)
+            .addConverterFactory(json.asConverterFactory("application/json; charset=UTF-8".toMediaType()))
+            .build()
+            .create(DispositivoFcmApiService::class.java)
+        repository = RemoteDispositivoFcmRepository(
+            api = apiCarrera,
+            tokenProvider = tokenProvider,
+            storage = tokenStorage,
+            sessionStorage = sessionStorage,
+            apiCaller = ApiCaller(json),
+            maxReintentos = 0,
+            esperaReintentoMs = 0L,
+        )
+
+        val res = repository.registrarDispositivoActual()
+        assertTrue(res.isFailure)
+        assertNull(tokenStorage.tokenRegistrado())
+        assertNull(tokenStorage.usuarioAsociado())
+        assertEquals(1, tokenProvider.llamadasEliminar)
     }
 }

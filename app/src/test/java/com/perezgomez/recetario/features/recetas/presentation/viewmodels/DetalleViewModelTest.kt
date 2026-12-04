@@ -95,6 +95,7 @@ class DetalleViewModelTest {
         auth: FakeAuthRepository = authRepository,
         red: FakeObservadorConectividad = conectividad,
         follow: FakeFollowRepository = followRepository,
+        fcm: com.perezgomez.recetario.util.FakeDispositivoFcmRepository = com.perezgomez.recetario.util.FakeDispositivoFcmRepository(),
     ) = DetalleViewModel(
         observarDetalleUseCase = ObservarDetalleRecetaUseCase(recetaRepository),
         refrescarDetalleUseCase = RefrescarDetalleRecetaUseCase(recetaRepository),
@@ -107,6 +108,11 @@ class DetalleViewModelTest {
         dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(follow, auth),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
         cerrarSesionUseCase = CerrarSesionUseCase(auth),
+        desasociarDispositivoFcmUseCase = com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase(
+            fcm,
+            auth,
+            com.perezgomez.recetario.util.FakeNotificadorSistema(),
+        ),
         recetaTtsService = fakeTtsService,
         reconocedorVozEngine = fakeVozEngine,
         vibradorEngine = fakeVibradorEngine,
@@ -564,5 +570,23 @@ class DetalleViewModelTest {
         vm.onConfirmarEliminar()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(0, recetaRepository.llamadasEliminar)
+    }
+
+    @Test
+    fun error401EnDetalle_revocaTokenFcmYNoRetieneJwt() = runTest {
+        val fcm = com.perezgomez.recetario.util.FakeDispositivoFcmRepository()
+        val vm = crearViewModel("receta-propia-200", fcm = fcm)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        recetaRepository.simularUnauthorized = true
+        vm.onEliminarClick()
+        vm.onConfirmarEliminar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.sesionExpirada)
+        assertFalse(authRepository.haySesion())
+        assertEquals(1, fcm.llamadasMarcarPendiente)
+        assertEquals(1, fcm.llamadasInvalidarPorExpiracion)
     }
 }

@@ -173,4 +173,55 @@ class RemoteFollowRepositoryTest {
         assertTrue(exp.exceptionOrNull() is UnauthorizedException)
         assertFalse(repository.observarEstadoSeguimiento("chef-sofia").first().siguiendo)
     }
+
+    @Test
+    fun sincronizarSeguidos_limpiaSiguiendoAutorObsoletoEnRecetasCuandoUsuarioDejaDeSeguir() = runTest {
+        val rSofia1 = Receta(id = "r-sofia-1", titulo = "Mole", categoria = "comida", tiempoMinutos = 60, porciones = 4, ingredientes = emptyList(), pasos = emptyList(), autorId = "chef-sofia", autorNombre = "Chef Sofía", siguiendoAutor = true)
+        val rSofia2 = Receta(id = "r-sofia-2", titulo = "Pozole", categoria = "comida", tiempoMinutos = 90, porciones = 6, ingredientes = emptyList(), pasos = emptyList(), autorId = "chef-sofia", autorNombre = "Chef Sofía", siguiendoAutor = true)
+        val rDiego = Receta(id = "r-diego-1", titulo = "Ceviche", categoria = "comida", tiempoMinutos = 25, porciones = 2, ingredientes = emptyList(), pasos = emptyList(), autorId = "chef-diego", autorNombre = "Chef Diego", siguiendoAutor = true)
+        recetaDao.guardarRecetaIndividual(rSofia1.toEntity(true), rSofia1.toEstadoUsuarioEntity("USER#user-ana"))
+        recetaDao.guardarRecetaIndividual(rSofia2.toEntity(true), rSofia2.toEstadoUsuarioEntity("USER#user-ana"))
+        recetaDao.guardarRecetaIndividual(rDiego.toEntity(true), rDiego.toEstadoUsuarioEntity("USER#user-ana"))
+
+        // Inicialmente sigue a ambos cocineros
+        api.seguidosServidor.addAll(listOf("chef-sofia", "chef-diego"))
+        assertTrue(repository.sincronizarSeguidos().isSuccess)
+        assertEquals(true, recetaDao.obtenerPorId("r-sofia-1", "USER#user-ana")?.siguiendoAutor)
+        assertEquals(true, recetaDao.obtenerPorId("r-sofia-2", "USER#user-ana")?.siguiendoAutor)
+        assertEquals(true, recetaDao.obtenerPorId("r-diego-1", "USER#user-ana")?.siguiendoAutor)
+
+        // En el servidor dejó de seguir a chef-sofia -> la sincronización debe limpiar sus recetas en Room
+        api.seguidosServidor.remove("chef-sofia")
+        assertTrue(repository.sincronizarSeguidos().isSuccess)
+
+        assertFalse(repository.observarEstadoSeguimiento("chef-sofia").first().siguiendo)
+        assertTrue(repository.observarEstadoSeguimiento("chef-diego").first().siguiendo)
+        assertEquals(false, recetaDao.obtenerPorId("r-sofia-1", "USER#user-ana")?.siguiendoAutor)
+        assertEquals(false, recetaDao.obtenerPorId("r-sofia-2", "USER#user-ana")?.siguiendoAutor)
+        assertEquals(true, recetaDao.obtenerPorId("r-diego-1", "USER#user-ana")?.siguiendoAutor)
+    }
+
+    @Test
+    fun mutacionEnVuelo_siCierraSesionAntesDeResponder_noPersisteSeguimientoObsoletoEnRoom() = runTest {
+        val apiConCierre = object : FollowApiService {
+            override suspend fun seguir(autorId: String): EstadoSeguimientoDto {
+                session.limpiar()
+                return EstadoSeguimientoDto(autorId = autorId, siguiendo = true)
+            }
+            override suspend fun dejarDeSeguir(autorId: String) = EstadoSeguimientoDto(autorId, false)
+            override suspend fun consultarSeguimiento(autorId: String) = EstadoSeguimientoDto(autorId, false)
+            override suspend fun listarSeguidos() = SeguidosResponseDto(emptyList())
+        }
+        val repoConCierre = RemoteFollowRepository(
+            api = apiConCierre,
+            seguimientoDao = seguimientoDao,
+            recetaDao = recetaDao,
+            sessionStorage = session,
+            apiCaller = ApiCaller(Json { ignoreUnknownKeys = true }),
+        )
+
+        assertTrue(repoConCierre.seguir("chef-sofia").isSuccess)
+        // Como la sesión se cerró en vuelo, no debe quedar persistido para user-ana
+        assertEquals(null, seguimientoDao.obtenerSeguimiento("USER#user-ana", "chef-sofia"))
+    }
 }

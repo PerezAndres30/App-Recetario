@@ -92,19 +92,29 @@ class VisualRedesignCaptureTest {
         Thread.sleep(600)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dir = context.getExternalFilesDir(null) ?: context.filesDir
-        val bitmap = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+        val uiAutomation = InstrumentationRegistry.getInstrumentation().uiAutomation
+        var bitmap: Bitmap? = null
+        for (intento in 1..4) {
+            bitmap = uiAutomation.takeScreenshot()
+            if (bitmap != null) break
+            Thread.sleep(300L * intento)
+        }
         assertTrue("No se pudo capturar $nombreArchivo", bitmap != null)
 
-        val destino = File(dir, nombreArchivo)
-        FileOutputStream(destino).use { out ->
-            bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, out)
-        }
-
-        if (nombreSecundario != null) {
-            val destinoSec = File(dir, nombreSecundario)
-            FileOutputStream(destinoSec).use { out ->
+        try {
+            val destino = File(dir, nombreArchivo)
+            FileOutputStream(destino).use { out ->
                 bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
+
+            if (nombreSecundario != null) {
+                val destinoSec = File(dir, nombreSecundario)
+                FileOutputStream(destinoSec).use { out ->
+                    bitmap!!.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+            }
+        } finally {
+            bitmap?.let { if (!it.isRecycled) it.recycle() }
         }
     }
 

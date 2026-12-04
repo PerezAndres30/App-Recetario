@@ -224,14 +224,15 @@ class FcmNotificacionesUseCasesTest {
 
         val vm = FcmSesionViewModel(
             registrarDispositivoFcmUseCase = RegistrarDispositivoFcmUseCase(fcmRepo, auth),
-            desasociarDispositivoFcmUseCase = DesasociarDispositivoFcmUseCase(fcmRepo, auth),
+            desasociarDispositivoFcmUseCase = DesasociarDispositivoFcmUseCase(fcmRepo, auth, notificador),
+            procesarInvalidacionFcmPendienteUseCase = ProcesarInvalidacionFcmPendienteUseCase(fcmRepo),
             sincronizarPerfilUseCase = SincronizarPerfilUseCase(auth),
             obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
             cerrarSesionUseCase = CerrarSesionUseCase(auth),
             notificadorSistema = notificador,
             notificacionNavBus = navBus,
             observadorConectividad = conectividad,
-            dispositivoFcmRepository = fcmRepo,
+            observarEstadoFcmUseCase = ObservarEstadoFcmUseCase(fcmRepo),
         )
 
         // 1) Tras login/registro exitoso
@@ -239,9 +240,10 @@ class FcmNotificacionesUseCasesTest {
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(1, fcmRepo.llamadasRegistrar)
 
-        // 2) Al recuperar conectividad -> reintenta sincronización automáticamente
+        // 2) Al recuperar conectividad -> procesa invalidaciones pendientes y reintenta sincronización
         conectividad.establecerConectividad(true)
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, fcmRepo.llamadasProcesarPendiente)
         assertEquals(2, fcmRepo.llamadasRegistrar)
 
         // 3) Al conceder permiso POST_NOTIFICATIONS -> inicializa canales y sincroniza
@@ -255,5 +257,60 @@ class FcmNotificacionesUseCasesTest {
         assertEquals(DestinoNotificacion.DetalleReceta("rec-77"), vm.destinoPendiente.value)
         vm.consumirDestino(DestinoNotificacion.DetalleReceta("rec-77"))
         assertNull(vm.destinoPendiente.value)
+    }
+
+    @Test
+    fun fcmSesionViewModel_sinSesion_procesaInvalidacionPendienteAlArrancarYReconectar_eIgnoraExtrasPrivados() = runTest {
+        val auth = FakeAuthRepository(null)
+        val fcmRepo = FakeDispositivoFcmRepository()
+        val conectividad = FakeObservadorConectividad(conectadoInicial = false)
+        val notificador = FakeNotificadorFcm()
+        val navBus = NotificacionNavBus()
+
+        val vm = FcmSesionViewModel(
+            registrarDispositivoFcmUseCase = RegistrarDispositivoFcmUseCase(fcmRepo, auth),
+            desasociarDispositivoFcmUseCase = DesasociarDispositivoFcmUseCase(fcmRepo, auth, notificador),
+            procesarInvalidacionFcmPendienteUseCase = ProcesarInvalidacionFcmPendienteUseCase(fcmRepo),
+            sincronizarPerfilUseCase = SincronizarPerfilUseCase(auth),
+            obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
+            cerrarSesionUseCase = CerrarSesionUseCase(auth),
+            notificadorSistema = notificador,
+            notificacionNavBus = navBus,
+            observadorConectividad = conectividad,
+            observarEstadoFcmUseCase = ObservarEstadoFcmUseCase(fcmRepo),
+        )
+
+        // Arranque tras cierre de sesión offline -> debe ejecutar invalidación pendiente sin registrar dispositivo
+        vm.sincronizarSesionInicial(onSesionExpirada = {})
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(1, fcmRepo.llamadasProcesarPendiente)
+        assertEquals(0, fcmRepo.llamadasRegistrar)
+
+        // Reconexión sin sesión -> vuelve a intentar invalidación pendiente sin registrar visitante
+        conectividad.establecerConectividad(true)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(2, fcmRepo.llamadasProcesarPendiente)
+        assertEquals(0, fcmRepo.llamadasRegistrar)
+
+        // Extras de push privado tras cierre de sesión -> ignorados
+        assertFalse(vm.procesarExtrasNotificacion("rec-77", "NUEVA_RECETA"))
+        assertFalse(vm.procesarExtrasNotificacion("rec-77", "LIKE"))
+        assertNull(vm.destinoPendiente.value)
+    }
+
+    @Test
+    fun desasociarDispositivoUseCase_cancelaNotificacionesYRevocaEnCierreYExpiracion() = runTest {
+        val auth = FakeAuthRepository(Usuario("u1", "Chef Ana", "ana@test.com"))
+        val fcmRepo = FakeDispositivoFcmRepository()
+        val notificador = com.perezgomez.recetario.util.FakeNotificadorSistema()
+        val useCase = DesasociarDispositivoFcmUseCase(fcmRepo, auth, notificador)
+
+        assertTrue(useCase().isSuccess)
+        assertEquals(1, notificador.llamadasCancelarTodas)
+        assertEquals(1, fcmRepo.llamadasDesasociar)
+
+        assertTrue(useCase.porSesionExpirada().isSuccess)
+        assertEquals(2, notificador.llamadasCancelarTodas)
+        assertEquals(1, fcmRepo.llamadasInvalidarPorExpiracion)
     }
 }

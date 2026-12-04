@@ -482,7 +482,12 @@ class FakeAndroidContactoRepository @Inject constructor() : ContactoRepository {
 @Singleton
 class FakeAndroidFcmTokenProvider @Inject constructor() : FcmTokenProvider {
     var token: String = "fcm-token-emulador-1234567890"
+    var llamadasEliminar: Int = 0
     override suspend fun obtenerTokenActual(): Result<String> = Result.success(token)
+    override suspend fun eliminarTokenLocal(): Result<Unit> {
+        llamadasEliminar++
+        return Result.success(Unit)
+    }
 }
 
 @Singleton
@@ -490,21 +495,29 @@ class FakeAndroidFcmTokenStorage @Inject constructor() : FcmTokenStorage {
     var registrado: String? = null
     var usuario: String? = null
     var ultimoConocido: String? = null
+    var pendienteInvalidacion: Boolean = false
 
     fun reiniciar() {
         registrado = null
         usuario = null
         ultimoConocido = null
+        pendienteInvalidacion = false
     }
 
     override fun tokenRegistrado(): String? = registrado
     override fun usuarioAsociado(): String? = usuario
     override fun ultimoTokenConocido(): String? = ultimoConocido
+    override fun invalidacionPendiente(): Boolean = pendienteInvalidacion
     override fun guardarUltimoTokenConocido(token: String) { ultimoConocido = token }
+    override fun limpiarUltimoTokenConocido() { ultimoConocido = null }
     override fun marcarRegistrado(userId: String, token: String) {
         usuario = userId
         registrado = token
         ultimoConocido = token
+        pendienteInvalidacion = false
+    }
+    override fun marcarInvalidacionPendiente(pendiente: Boolean) {
+        pendienteInvalidacion = pendiente
     }
     override fun limpiarRegistro() {
         usuario = null
@@ -522,11 +535,17 @@ class FakeAndroidDispositivoFcmRepository @Inject constructor(
     var llamadasRegistrar: Int = 0
     var llamadasActualizarToken: Int = 0
     var llamadasDesasociar: Int = 0
+    var llamadasProcesarPendiente: Int = 0
+    var llamadasInvalidarPorExpiracion: Int = 0
+    var llamadasMarcarPendiente: Int = 0
 
     fun reiniciar() {
         llamadasRegistrar = 0
         llamadasActualizarToken = 0
         llamadasDesasociar = 0
+        llamadasProcesarPendiente = 0
+        llamadasInvalidarPorExpiracion = 0
+        llamadasMarcarPendiente = 0
         _estado.value = EstadoRegistroFcm.INACTIVO
     }
 
@@ -554,6 +573,22 @@ class FakeAndroidDispositivoFcmRepository @Inject constructor(
         llamadasDesasociar++
         _estado.value = EstadoRegistroFcm.INACTIVO
         return Result.success(Unit)
+    }
+
+    override suspend fun procesarInvalidacionPendiente(): Result<Unit> {
+        llamadasProcesarPendiente++
+        return Result.success(Unit)
+    }
+
+    override suspend fun invalidarPorSesionExpirada(): Result<Unit> {
+        llamadasInvalidarPorExpiracion++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return Result.success(Unit)
+    }
+
+    override fun marcarInvalidacionPendiente() {
+        llamadasMarcarPendiente++
+        _estado.value = EstadoRegistroFcm.INACTIVO
     }
 
     override fun limpiarEstadoLocal() {

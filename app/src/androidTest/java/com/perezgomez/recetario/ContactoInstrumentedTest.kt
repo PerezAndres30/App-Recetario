@@ -1,9 +1,11 @@
 package com.perezgomez.recetario
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -72,6 +74,13 @@ class ContactoInstrumentedTest {
     @Before
     fun setUp() {
         hiltRule.inject()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            instrumentation.uiAutomation.grantRuntimePermission(
+                instrumentation.targetContext.packageName,
+                Manifest.permission.POST_NOTIFICATIONS,
+            )
+        }
         recetaRepository.reiniciarDatosDePrueba()
         contactoRepository.reiniciar()
     }

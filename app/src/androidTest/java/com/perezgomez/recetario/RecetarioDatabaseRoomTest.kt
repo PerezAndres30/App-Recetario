@@ -451,4 +451,21 @@ class RecetarioDatabaseRoomTest {
             context.deleteDatabase(dbName)
         }
     }
+
+    @Test
+    fun reemplazarSiguiendoPorAutores_limpiaEstadosObsoletosSinAfectarOtrosActores() = runBlocking {
+        val rSofia = recetaEjemplo("r-sofia", "Mole").copy(autorId = "chef-sofia", autorNombre = "Chef Sofía")
+        val rDiego = recetaEjemplo("r-diego", "Ceviche").copy(autorId = "chef-diego", autorNombre = "Chef Diego")
+        dao.guardarRecetaIndividual(rSofia.toEntity(true), rSofia.toEstadoUsuarioEntity("USER#ana").copy(siguiendoAutor = true))
+        dao.guardarRecetaIndividual(rDiego.toEntity(true), rDiego.toEstadoUsuarioEntity("USER#ana").copy(siguiendoAutor = true))
+        dao.guardarRecetaIndividual(rSofia.toEntity(true), rSofia.toEstadoUsuarioEntity("USER#luis").copy(siguiendoAutor = true))
+
+        // Ana deja de seguir a chef-sofia y conserva solo chef-diego
+        dao.reemplazarSiguiendoPorAutores("USER#ana", listOf("chef-diego"))
+
+        assertFalse(dao.observarPorId("r-sofia", "USER#ana").first()!!.toDomain().siguiendoAutor)
+        assertTrue(dao.observarPorId("r-diego", "USER#ana").first()!!.toDomain().siguiendoAutor)
+        // Aislamiento: USER#luis conserva su estado intacto
+        assertTrue(dao.observarPorId("r-sofia", "USER#luis").first()!!.toDomain().siguiendoAutor)
+    }
 }
