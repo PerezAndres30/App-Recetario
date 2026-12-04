@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
+import com.perezgomez.recetario.BuildConfig
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEngine
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEventListener
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -39,14 +40,28 @@ class AndroidTtsEngine @Inject constructor(
         inicializar()
     }
 
+    private fun logInfo(msg: String) {
+        if (BuildConfig.DEBUG) Log.i(tag, msg)
+    }
+
+    private fun logWarn(msg: String) {
+        if (BuildConfig.DEBUG) Log.w(tag, msg)
+    }
+
+    private fun logError(msg: String, error: Throwable? = null) {
+        if (BuildConfig.DEBUG) {
+            if (error != null) Log.e(tag, msg, error) else Log.e(tag, msg)
+        }
+    }
+
     private fun inicializar() {
         synchronized(lock) {
             if (tts == null) {
                 try {
-                    Log.i(tag, "Instanciando TextToSpeech nativo de Android...")
+                    logInfo("Instanciando TextToSpeech nativo de Android...")
                     tts = TextToSpeech(context, this)
                 } catch (e: Exception) {
-                    Log.e(tag, "No se pudo instanciar TextToSpeech", e)
+                    logError("No se pudo instanciar TextToSpeech", e)
                     peticionPendiente = null
                     inicializado = false
                     listener?.onError("El motor de síntesis de voz no está disponible en este dispositivo.")
@@ -64,7 +79,7 @@ class AndroidTtsEngine @Inject constructor(
             val pendiente: Pair<String, String>?
             synchronized(lock) {
                 val ttsInstance = tts ?: return
-                Log.i(tag, "TextToSpeech inicializado con éxito. Evaluando idiomas disponibles...")
+                logInfo("TextToSpeech inicializado con éxito. Evaluando idiomas disponibles...")
                 // Intentar configurar español (España / México / genérico)
                 var resultadoIdioma = ttsInstance.setLanguage(Locale.forLanguageTag("es-ES"))
                 if (resultadoIdioma == TextToSpeech.LANG_MISSING_DATA || resultadoIdioma == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -75,14 +90,14 @@ class AndroidTtsEngine @Inject constructor(
                 }
 
                 if (resultadoIdioma == TextToSpeech.LANG_MISSING_DATA || resultadoIdioma == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    Log.e(tag, "Idioma español NO disponible en este dispositivo (código $resultadoIdioma).")
+                    logError("Idioma español NO disponible en este dispositivo (código $resultadoIdioma).")
                     peticionPendiente = null
                     inicializado = false
                     listener?.onError("El idioma español no está disponible en el sintetizador de voz de este dispositivo.")
                     return
                 }
 
-                Log.i(tag, "Idioma español configurado correctamente: ${ttsInstance.voice?.locale}")
+                logInfo("Idioma español configurado correctamente: ${ttsInstance.voice?.locale}")
                 configurarListenerProgreso(ttsInstance)
                 inicializado = true
                 pendiente = peticionPendiente
@@ -98,7 +113,7 @@ class AndroidTtsEngine @Inject constructor(
                 peticionPendiente = null
                 inicializado = false
             }
-            Log.e(tag, "Fallo en onInit() de TextToSpeech (status: $status)")
+            logError("Fallo en onInit() de TextToSpeech (status: $status)")
             listener?.onError("Error al inicializar el servicio TextToSpeech de Android.")
         }
     }
@@ -106,34 +121,34 @@ class AndroidTtsEngine @Inject constructor(
     private fun configurarListenerProgreso(ttsInstance: TextToSpeech) {
         ttsInstance.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {
-                Log.i(tag, "TTS onStart locución: utteranceId='$utteranceId'")
+                logInfo("TTS onStart locución: utteranceId='$utteranceId'")
                 listener?.onInicio()
             }
 
             override fun onDone(utteranceId: String?) {
-                Log.i(tag, "TTS onDone locución: utteranceId='$utteranceId'")
+                logInfo("TTS onDone locución: utteranceId='$utteranceId'")
                 listener?.onFin()
             }
 
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) {
-                Log.e(tag, "TTS onError: utteranceId='$utteranceId'")
+                logError("TTS onError: utteranceId='$utteranceId'")
                 listener?.onError("Error durante la síntesis de voz.")
             }
 
             override fun onError(utteranceId: String?, errorCode: Int) {
-                Log.e(tag, "TTS onError con código $errorCode: utteranceId='$utteranceId'")
+                logError("TTS onError con código $errorCode: utteranceId='$utteranceId'")
                 listener?.onError("Error de síntesis de voz (código $errorCode).")
             }
         })
     }
 
     override fun hablar(texto: String, utteranceId: String) {
-        Log.i(tag, "Solicitud hablar(id='$utteranceId'): \"$texto\"")
+        logInfo("Solicitud hablar(id='$utteranceId', chars=${texto.length})")
         val instancia: TextToSpeech?
         synchronized(lock) {
             if (!inicializado || tts == null) {
-                Log.w(tag, "TTS no está inicializado todavía; encolando petición...")
+                logWarn("TTS no está inicializado todavía; encolando petición...")
                 peticionPendiente = Pair(texto, utteranceId)
                 inicializar()
                 return
@@ -148,17 +163,17 @@ class AndroidTtsEngine @Inject constructor(
         val res = runCatching {
             instancia?.speak(texto, TextToSpeech.QUEUE_FLUSH, params, utteranceId) ?: TextToSpeech.ERROR
         }.getOrElse {
-            Log.e(tag, "Excepción al invocar tts.speak()", it)
+            logError("Excepción al invocar tts.speak()", it)
             TextToSpeech.ERROR
         }
-        Log.i(tag, "tts.speak() retorno: $res (0=SUCCESS, -1=ERROR)")
+        logInfo("tts.speak() retorno: $res (0=SUCCESS, -1=ERROR)")
         if (res == TextToSpeech.ERROR) {
             listener?.onError("No se pudo iniciar la lectura en voz alta en este dispositivo.")
         }
     }
 
     override fun detener() {
-        Log.i(tag, "tts.detener() invocado")
+        logInfo("tts.detener() invocado")
         synchronized(lock) {
             peticionPendiente = null
             runCatching { tts?.stop() }
@@ -166,7 +181,7 @@ class AndroidTtsEngine @Inject constructor(
     }
 
     override fun liberar() {
-        Log.i(tag, "tts.liberar() invocado")
+        logInfo("tts.liberar() invocado")
         synchronized(lock) {
             peticionPendiente = null
             runCatching { tts?.stop() }

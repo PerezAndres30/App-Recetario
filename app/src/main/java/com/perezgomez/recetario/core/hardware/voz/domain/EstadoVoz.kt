@@ -1,9 +1,6 @@
 package com.perezgomez.recetario.core.hardware.voz.domain
 
-import androidx.compose.runtime.Immutable
-
-/** Estado observable del reconocimiento de voz para cocina guiada. */
-@Immutable
+/** Estado observable del reconocimiento de voz para cocina guiada (entidad pura de dominio). */
 data class EstadoVoz(
     val disponible: Boolean = false,
     val escuchando: Boolean = false,

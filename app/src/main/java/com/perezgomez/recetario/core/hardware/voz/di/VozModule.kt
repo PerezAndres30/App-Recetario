@@ -1,6 +1,6 @@
 package com.perezgomez.recetario.core.hardware.voz.di
 
-import com.perezgomez.recetario.core.hardware.voz.data.AndroidSpeechRecognizerEngine
+import com.perezgomez.recetario.core.hardware.voz.data.ReconocedorVozRepositoryImpl
 import com.perezgomez.recetario.core.hardware.voz.domain.ReconocedorVozEngine
 import dagger.Binds
 import dagger.Module
@@ -15,6 +15,6 @@ abstract class VozModule {
     @Binds
     @Singleton
     abstract fun bindReconocedorVozEngine(
-        impl: AndroidSpeechRecognizerEngine,
+        impl: ReconocedorVozRepositoryImpl,
     ): ReconocedorVozEngine
 }

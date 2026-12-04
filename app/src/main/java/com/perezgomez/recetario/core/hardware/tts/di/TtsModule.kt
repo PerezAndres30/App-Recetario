@@ -1,6 +1,6 @@
 package com.perezgomez.recetario.core.hardware.tts.di
 
-import com.perezgomez.recetario.core.hardware.tts.data.AndroidTtsEngine
+import com.perezgomez.recetario.core.hardware.tts.data.TtsRepositoryImpl
 import com.perezgomez.recetario.core.hardware.tts.domain.TtsEngine
 import dagger.Binds
 import dagger.Module
@@ -15,6 +15,6 @@ abstract class TtsModule {
     @Binds
     @Singleton
     abstract fun bindTtsEngine(
-        impl: AndroidTtsEngine,
+        impl: TtsRepositoryImpl,
     ): TtsEngine
 }
