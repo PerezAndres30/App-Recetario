@@ -25,7 +25,6 @@ object DatabaseModule {
         RecetarioDatabase.NOMBRE_BD,
     )
         .addMigrations(RecetarioDatabase.MIGRATION_1_2, RecetarioDatabase.MIGRATION_2_3)
-        .fallbackToDestructiveMigration()
         .build()
 
     @Provides

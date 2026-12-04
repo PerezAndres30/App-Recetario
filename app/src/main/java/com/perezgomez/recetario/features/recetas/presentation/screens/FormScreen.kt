@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.perezgomez.recetario.core.ui.components.CampoTexto
 import com.perezgomez.recetario.core.ui.components.PantallaCargando
+import com.perezgomez.recetario.core.ui.components.PantallaError
 import com.perezgomez.recetario.core.ui.components.SeccionFoto
 import com.perezgomez.recetario.core.ui.components.SeparadorOndulado
 import com.perezgomez.recetario.features.recetas.domain.entities.Categorias
@@ -159,6 +160,7 @@ fun FormScreen(
             }
         },
         onQuitarFoto = viewModel::onQuitarFoto,
+        onReintentarCarga = viewModel::cargarReceta,
     )
 }
 
@@ -183,6 +185,7 @@ fun FormContent(
     onTomarFoto: () -> Unit = {},
     onElegirDeGaleria: () -> Unit = {},
     onQuitarFoto: () -> Unit = {},
+    onReintentarCarga: () -> Unit = {},
 ) {
     val habilitado = !state.guardando && !state.procesandoImagen
     val focusManager = LocalFocusManager.current
@@ -230,6 +233,12 @@ fun FormContent(
     ) { padding ->
         if (state.cargando) {
             PantallaCargando(Modifier.padding(padding))
+        } else if (state.errorCargaInicial != null) {
+            PantallaError(
+                mensaje = state.errorCargaInicial,
+                onReintentar = onReintentarCarga,
+                modifier = Modifier.padding(padding),
+            )
         } else {
             Column(
                 modifier = Modifier

@@ -68,7 +68,7 @@ class FormViewModel @Inject constructor(
 
     fun cargarReceta(id: String = recetaId.orEmpty()) {
         if (id.isEmpty()) return
-        _uiState.update { it.copy(cargando = true, error = null) }
+        _uiState.update { it.copy(cargando = true, error = null, errorCargaInicial = null) }
         viewModelScope.launch {
             obtenerRecetaUseCase(id)
                 .onSuccess { receta ->
@@ -77,6 +77,7 @@ class FormViewModel @Inject constructor(
                     _uiState.update {
                         it.copy(
                             cargando = false,
+                            errorCargaInicial = null,
                             titulo = receta.titulo,
                             descripcion = receta.descripcion,
                             categoria = receta.categoria,
@@ -94,7 +95,8 @@ class FormViewModel @Inject constructor(
                     if (e is UnauthorizedException) {
                         manejarSesionExpirada(e.message)
                     } else {
-                        _uiState.update { it.copy(cargando = false, error = e.message) }
+                        val mensaje = e.message ?: "No se pudo cargar la receta para editar."
+                        _uiState.update { it.copy(cargando = false, error = mensaje, errorCargaInicial = mensaje) }
                     }
                 }
         }

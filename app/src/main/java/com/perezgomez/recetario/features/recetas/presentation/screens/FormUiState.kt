@@ -44,6 +44,7 @@ data class FormUiState(
     val procesandoImagen: Boolean = false,
     val errores: FormErrores = FormErrores(),
     val error: String? = null,
+    val errorCargaInicial: String? = null,
     val guardado: Boolean = false,
     val sesionExpirada: Boolean = false,
     val mensajeExito: String = "",

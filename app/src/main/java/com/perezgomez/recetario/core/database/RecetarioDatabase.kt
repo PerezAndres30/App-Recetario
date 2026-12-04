@@ -18,7 +18,7 @@ import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaEs
         SeguimientoEntity::class,
     ],
     version = 3,
-    exportSchema = false,
+    exportSchema = true,
 )
 @TypeConverters(RecetarioTypeConverters::class)
 abstract class RecetarioDatabase : RoomDatabase() {
