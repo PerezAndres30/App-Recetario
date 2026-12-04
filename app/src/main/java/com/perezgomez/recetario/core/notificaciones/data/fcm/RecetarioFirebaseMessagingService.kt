@@ -10,13 +10,13 @@ import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
  * Servicio receptor de Firebase Cloud Messaging.
  *
- * - `onNewToken`: actualiza y sincroniza el token renovado sin exponerlo en logs.
+ * - `onNewToken`: actualiza y sincroniza el token renovado sin exponerlo en logs, utilizando un
+ *   alcance de proceso para no truncar la sincronización si Android destruye el servicio antes de finalizar.
  * - `onMessageReceived`: interpreta el payload oficial de `Api_Recetario/main` y muestra la
  *   notificación en el canal correspondiente evitando duplicados con WorkManager.
  */
@@ -29,11 +29,9 @@ class RecetarioFirebaseMessagingService : FirebaseMessagingService() {
     @Inject
     lateinit var procesarNotificacionPushUseCase: ProcesarNotificacionPushUseCase
 
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     override fun onNewToken(token: String) {
         super.onNewToken(token)
-        serviceScope.launch {
+        alcanceProceso.launch {
             actualizarTokenFcmUseCase(token)
         }
     }
@@ -49,8 +47,7 @@ class RecetarioFirebaseMessagingService : FirebaseMessagingService() {
         procesarNotificacionPushUseCase(push)
     }
 
-    override fun onDestroy() {
-        serviceScope.cancel()
-        super.onDestroy()
+    private companion object {
+        val alcanceProceso = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     }
 }

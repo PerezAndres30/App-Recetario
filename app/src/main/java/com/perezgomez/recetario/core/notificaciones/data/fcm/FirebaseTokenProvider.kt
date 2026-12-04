@@ -19,14 +19,23 @@ class FirebaseTokenProvider @Inject constructor(
 ) : FcmTokenProvider {
 
     override suspend fun obtenerTokenActual(): Result<String> = runCatching {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
-                ?: throw AppException("Firebase no está inicializado en este dispositivo.")
-        }
+        asegurarFirebaseInicializado()
         val token = FirebaseMessaging.getInstance().token.await().trim()
         if (token.length < 10) {
             throw AppException("No se pudo obtener un token FCM válido.")
         }
         token
+    }
+
+    override suspend fun eliminarTokenLocal(): Result<Unit> = runCatching {
+        asegurarFirebaseInicializado()
+        FirebaseMessaging.getInstance().deleteToken().await()
+    }
+
+    private fun asegurarFirebaseInicializado() {
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(context)
+                ?: throw AppException("Firebase no está inicializado en este dispositivo.")
+        }
     }
 }

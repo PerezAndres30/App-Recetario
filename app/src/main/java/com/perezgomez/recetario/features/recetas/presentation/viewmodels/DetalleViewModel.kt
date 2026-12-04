@@ -9,6 +9,7 @@ import com.perezgomez.recetario.core.hardware.voz.domain.ComandoVoz
 import com.perezgomez.recetario.core.hardware.voz.domain.ReconocedorVozEngine
 import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.core.network.ObservadorConectividad
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
@@ -49,6 +50,7 @@ class DetalleViewModel @Inject constructor(
     private val dejarDeSeguirCocineroUseCase: DejarDeSeguirCocineroUseCase,
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
+    private val desasociarDispositivoFcmUseCase: DesasociarDispositivoFcmUseCase,
     private val recetaTtsService: RecetaTtsService,
     private val reconocedorVozEngine: ReconocedorVozEngine,
     private val vibradorEngine: VibradorEngine,
@@ -569,7 +571,9 @@ class DetalleViewModel @Inject constructor(
         sesionObservada = null
         cocineroObservado = null
         sesionFollowObservada = null
+        desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
         cerrarSesionUseCase()
+        viewModelScope.launch { desasociarDispositivoFcmUseCase.porSesionExpirada() }
         _uiState.update { estado ->
             val listaLimpiada = (estado.contenido as? DetalleContenido.Listo)?.let {
                 DetalleContenido.Listo(it.receta.copy(esPropia = false, esFavorito = false))

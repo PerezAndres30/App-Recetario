@@ -312,8 +312,12 @@ class HomeViewModel @Inject constructor(
 
         viewModelScope.launch {
             // Desasocia el dispositivo con `DELETE /devices` mientras el JWT sigue activo.
-            withTimeoutOrNull(TIMEOUT_DESASOCIAR_FCM_MS) {
+            // Si excede el tiempo de espera, marcamos invalidación pendiente para revocar el token sin retener el JWT.
+            val desasociacionCompletada = withTimeoutOrNull(TIMEOUT_DESASOCIAR_FCM_MS) {
                 desasociarDispositivoFcmUseCase()
+            }
+            if (desasociacionCompletada == null) {
+                desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
             }
             cerrarSesionUseCase()
             cerrandoSesion = false
@@ -391,8 +395,9 @@ class HomeViewModel @Inject constructor(
         observacionJob?.cancel()
         modoObservado = null
         sesionObservada = null
-        desasociarDispositivoFcmUseCase.limpiarEstadoLocal()
+        desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
         cerrarSesionUseCase()
+        viewModelScope.launch { desasociarDispositivoFcmUseCase.porSesionExpirada() }
         _uiState.update { estado ->
             val listaSinPrivados = when {
                 estado.modo == ModoHome.MIS_RECETAS -> ListaUi.Vacia

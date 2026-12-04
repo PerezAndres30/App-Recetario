@@ -106,6 +106,10 @@ class AndroidNotificador @Inject constructor(
         )
     }
 
+    override fun cancelarTodas() {
+        runCatching { NotificationManagerCompat.from(context).cancelAll() }
+    }
+
     private fun mostrar(
         id: Int,
         canal: String,

@@ -234,8 +234,11 @@ class FavoritosViewModel @Inject constructor(
         sincronizacionCompletada = false
 
         viewModelScope.launch {
-            withTimeoutOrNull(TIMEOUT_DESASOCIAR_FCM_MS) {
+            val desasociacionCompletada = withTimeoutOrNull(TIMEOUT_DESASOCIAR_FCM_MS) {
                 desasociarDispositivoFcmUseCase()
+            }
+            if (desasociacionCompletada == null) {
+                desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
             }
             cerrarSesionUseCase()
             cerrandoSesion = false
@@ -290,8 +293,9 @@ class FavoritosViewModel @Inject constructor(
         syncJob?.cancel()
         observacionJob?.cancel()
         sesionObservada = null
-        desasociarDispositivoFcmUseCase.limpiarEstadoLocal()
+        desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
         cerrarSesionUseCase()
+        viewModelScope.launch { desasociarDispositivoFcmUseCase.porSesionExpirada() }
         _uiState.update {
             it.copy(
                 lista = FavoritosListaUi.Vacia,

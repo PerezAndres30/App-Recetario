@@ -8,6 +8,7 @@ import com.perezgomez.recetario.core.domain.validation.Validadores
 import com.perezgomez.recetario.core.hardware.storage.domain.EliminarFotoTemporalUseCase
 import com.perezgomez.recetario.core.hardware.storage.domain.PrepararCapturaFotoUseCase
 import com.perezgomez.recetario.core.navigation.Rutas
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
@@ -39,6 +40,7 @@ class FormViewModel @Inject constructor(
     private val subirImagenRecetaUseCase: SubirImagenRecetaUseCase,
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
+    private val desasociarDispositivoFcmUseCase: DesasociarDispositivoFcmUseCase,
     private val prepararImagenRecetaUseCase: PrepararImagenRecetaUseCase,
     private val descartarImagenTemporalUseCase: DescartarImagenTemporalUseCase,
     private val prepararCapturaFotoUseCase: PrepararCapturaFotoUseCase,
@@ -336,7 +338,9 @@ class FormViewModel @Inject constructor(
     }
 
     private fun manejarSesionExpirada(mensaje: String?) {
+        desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
         cerrarSesionUseCase()
+        viewModelScope.launch { desasociarDispositivoFcmUseCase.porSesionExpirada() }
         _uiState.update {
             it.copy(
                 cargando = false,

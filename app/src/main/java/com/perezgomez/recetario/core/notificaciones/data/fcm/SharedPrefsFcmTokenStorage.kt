@@ -26,8 +26,15 @@ class SharedPrefsFcmTokenStorage @Inject constructor(
     override fun ultimoTokenConocido(): String? =
         prefs.getString(CLAVE_ULTIMO_TOKEN, null)?.takeIf { it.isNotBlank() }
 
+    override fun invalidacionPendiente(): Boolean =
+        prefs.getBoolean(CLAVE_INVALIDACION_PENDIENTE, false)
+
     override fun guardarUltimoTokenConocido(token: String) {
         prefs.edit().putString(CLAVE_ULTIMO_TOKEN, token.trim()).apply()
+    }
+
+    override fun limpiarUltimoTokenConocido() {
+        prefs.edit().remove(CLAVE_ULTIMO_TOKEN).apply()
     }
 
     override fun marcarRegistrado(userId: String, token: String) {
@@ -35,7 +42,12 @@ class SharedPrefsFcmTokenStorage @Inject constructor(
             .putString(CLAVE_USUARIO_ASOCIADO, userId)
             .putString(CLAVE_TOKEN_REGISTRADO, token.trim())
             .putString(CLAVE_ULTIMO_TOKEN, token.trim())
+            .putBoolean(CLAVE_INVALIDACION_PENDIENTE, false)
             .apply()
+    }
+
+    override fun marcarInvalidacionPendiente(pendiente: Boolean) {
+        prefs.edit().putBoolean(CLAVE_INVALIDACION_PENDIENTE, pendiente).apply()
     }
 
     override fun limpiarRegistro() {
@@ -50,5 +62,6 @@ class SharedPrefsFcmTokenStorage @Inject constructor(
         const val CLAVE_TOKEN_REGISTRADO = "token_registrado"
         const val CLAVE_USUARIO_ASOCIADO = "usuario_asociado"
         const val CLAVE_ULTIMO_TOKEN = "ultimo_token"
+        const val CLAVE_INVALIDACION_PENDIENTE = "invalidacion_pendiente"
     }
 }

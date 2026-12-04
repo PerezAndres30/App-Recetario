@@ -16,11 +16,18 @@ class RevisarLikesNuevosUseCase @Inject constructor(
 ) {
     /** Devuelve cuántas recetas tuvieron likes nuevos. */
     suspend operator fun invoke(): Result<Int> {
+        if (!authRepository.haySesion()) return Result.success(0)
         val usuario = authRepository.usuarioActual() ?: return Result.success(0)
+        if (!usuario.rol.puedeGestionarRecetas) return Result.success(0)
 
         val mias = recetaRepository.listar(soloMias = true)
             .getOrElse { return Result.failure(it) }
             .filter { it.esPropia }
+
+        // Si el usuario cerró sesión o cambió de cuenta mientras se consultaba la API, no notificar.
+        if (!authRepository.haySesion() || authRepository.usuarioActual()?.id != usuario.id) {
+            return Result.success(0)
+        }
 
         val previos = prefs.likesConocidos(usuario.id)
         val nuevos = if (previos == null) {

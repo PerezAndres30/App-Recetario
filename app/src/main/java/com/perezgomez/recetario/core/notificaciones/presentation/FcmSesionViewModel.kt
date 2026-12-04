@@ -7,10 +7,13 @@ import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.core.notificaciones.domain.NotificadorSistema
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DestinoNotificacion
-import com.perezgomez.recetario.core.notificaciones.domain.fcm.DispositivoFcmRepository
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.NotificacionNavBus
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.NotificacionPushParser
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.ObservarEstadoFcmUseCase
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.ProcesarInvalidacionFcmPendienteUseCase
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.RegistrarDispositivoFcmUseCase
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.TipoNotificacionPush
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.SincronizarPerfilUseCase
@@ -21,29 +24,33 @@ import kotlinx.coroutines.launch
 
 /**
  * ViewModel de alcance de Activity para coordinar:
+ * - Ejecución de invalidaciones FCM pendientes (tras cierre de sesión sin red o 401), incluso sin sesión activa.
  * - Sincronización inicial de perfil y registro de token FCM (`POST /devices`).
- * - Reintento automático de registro FCM al recuperar conectividad.
+ * - Reintento automático de revocación pendiente o registro FCM al recuperar conectividad.
  * - Recepción y consumo de destinos deep-link al pulsar notificaciones push.
  */
 @HiltViewModel
 class FcmSesionViewModel @Inject constructor(
     private val registrarDispositivoFcmUseCase: RegistrarDispositivoFcmUseCase,
     private val desasociarDispositivoFcmUseCase: DesasociarDispositivoFcmUseCase,
+    private val procesarInvalidacionFcmPendienteUseCase: ProcesarInvalidacionFcmPendienteUseCase,
     private val sincronizarPerfilUseCase: SincronizarPerfilUseCase,
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
     private val notificadorSistema: NotificadorSistema,
     private val notificacionNavBus: NotificacionNavBus,
     private val observadorConectividad: ObservadorConectividad,
-    dispositivoFcmRepository: DispositivoFcmRepository,
+    observarEstadoFcmUseCase: ObservarEstadoFcmUseCase,
 ) : ViewModel() {
 
     val destinoPendiente: StateFlow<DestinoNotificacion?> = notificacionNavBus.destinoPendiente
-    val estadoRegistroFcm: StateFlow<EstadoRegistroFcm> = dispositivoFcmRepository.estadoSincronizacion
+    val estadoRegistroFcm: StateFlow<EstadoRegistroFcm> = observarEstadoFcmUseCase()
 
     init {
         viewModelScope.launch {
             observadorConectividad.reconexion.collect {
+                // Primero revocamos cualquier token pendiente de una sesión cerrada offline (incluso como visitante).
+                procesarInvalidacionFcmPendienteUseCase()
                 if (obtenerSesionActualUseCase().autenticado) {
                     registrarDispositivoFcmUseCase()
                 }
@@ -51,9 +58,10 @@ class FcmSesionViewModel @Inject constructor(
         }
     }
 
-    /** Sincroniza el perfil y el token FCM al abrir la app con sesión activa. */
+    /** Sincroniza invalidaciones pendientes, perfil y token FCM al abrir la app. */
     fun sincronizarSesionInicial(onSesionExpirada: () -> Unit) {
         viewModelScope.launch {
+            procesarInvalidacionFcmPendienteUseCase()
             if (!obtenerSesionActualUseCase().autenticado) return@launch
             sincronizarPerfilUseCase()
                 .onSuccess {
@@ -61,7 +69,7 @@ class FcmSesionViewModel @Inject constructor(
                 }
                 .onFailure { error ->
                     if (error is UnauthorizedException) {
-                        desasociarDispositivoFcmUseCase.limpiarEstadoLocal()
+                        desasociarDispositivoFcmUseCase.porSesionExpirada()
                         cerrarSesionUseCase()
                         onSesionExpirada()
                     } else {
@@ -89,9 +97,19 @@ class FcmSesionViewModel @Inject constructor(
         }
     }
 
-    /** Publica un destino de navegación a partir de los extras de una notificación push. */
-    fun procesarExtrasNotificacion(recetaId: String?, tipo: String?): Boolean =
-        notificacionNavBus.publicarDesdeExtras(recetaId = recetaId, tipo = tipo)
+    /**
+     * Publica un destino de navegación a partir de los extras de una notificación push.
+     * Ignora notificaciones privadas de seguimiento o likes recibidas antes de cerrar sesión.
+     */
+    fun procesarExtrasNotificacion(recetaId: String?, tipo: String?): Boolean {
+        val tipoPush = NotificacionPushParser.parsearTipo(tipo)
+        if ((tipoPush == TipoNotificacionPush.NUEVA_RECETA || tipoPush == TipoNotificacionPush.LIKE) &&
+            !obtenerSesionActualUseCase().autenticado
+        ) {
+            return false
+        }
+        return notificacionNavBus.publicarDesdeExtras(recetaId = recetaId, tipo = tipo)
+    }
 
     /** Marca como consumido un destino de notificación ya navegado. */
     fun consumirDestino(destino: DestinoNotificacion) {

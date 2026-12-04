@@ -17,4 +17,5 @@ interface NotificadorSistema {
     fun avisarRecomendacion(receta: Receta)
     fun avisarNuevaReceta(recetaId: String?, titulo: String, cuerpo: String)
     fun avisarPushLike(recetaId: String?, titulo: String, cuerpo: String)
+    fun cancelarTodas() = Unit
 }
