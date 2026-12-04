@@ -9,13 +9,14 @@ Aplicación Android nativa construida con **Kotlin**, **Jetpack Compose (Materia
 - **Lenguaje y UI:** Kotlin, Jetpack Compose (BOM), Material 3, tipografía editorial (`Fraunces` + `DM Sans`) y paleta cálida fija independiente del tema del sistema.
 - **Arquitectura:** Clean Architecture por característica (`domain` / `data` / `presentation` / `di`), MVVM con flujo unidireccional de datos (UDF), `StateFlow`, `UiState` anotados con `@Immutable` y `collectAsStateWithLifecycle()`.
 - **Inyección de dependencias:** Dagger Hilt (`@HiltAndroidApp`, `@AndroidEntryPoint`, `@HiltViewModel`, `@Module` / `@Binds` / `@Provides`).
-- **Persistencia local y seguridad de sesión:** Room (`RecetarioDatabase` v3 con migraciones conservadoras `MIGRATION_1_2` y `MIGRATION_2_3`), `SharedPreferences` para sesión JWT e identidad anónima de visitante, `data_extraction_rules.xml` y `backup_rules.xml` para excluir credenciales locales y SQLite de copias en la nube o transferencias D2D en Android 12+, y caché temporal controlada en `cacheDir/fotos` vía `FileProvider`.
-- **Red y serialización:** Retrofit 3, OkHttp (`AuthInterceptor` + cliente aislado para Cloudinary), `kotlinx.serialization` y `ConnectivityManager` (`AndroidObservadorConectividad`).
-- **Hardware del dispositivo:**
-  - **Cámara y galería:** `ActivityResultContracts.TakePicture()` (vía `FileProvider` y `AlmacenTemporalFotos`) y `PickVisualMedia()` + compresión JPEG/EXIF con reciclaje de `Bitmap`.
-  - **Bocina (Text-to-Speech):** `android.speech.tts.TextToSpeech` encapsulado detrás de `TtsEngine` (`AndroidTtsEngine`) y `RecetaTtsService`.
-  - **Micrófono y Vibración (Unidad 4 — integrado en `15a3e18`):** `AndroidSpeechRecognizerEngine` (`ReconocedorVozEngine`) para comandos de voz en el detalle y temporizador de cocina con `AndroidVibradorEngine` (`VibradorEngine`).
-  - **Almacenamiento local:** Room SQLite + gestión segura de archivos temporales de captura con limpieza automática al cancelar, procesar o iniciar la aplicación.
+- **Persistencia local y seguridad de sesión:** Room (`RecetarioDatabase` v3 con `exportSchema = true`, esquema exportado en `app/schemas/`, migraciones conservadoras `MIGRATION_1_2` y `MIGRATION_2_3` sin `fallbackToDestructiveMigration()`), `SharedPreferences` para sesión JWT e identidad anónima de visitante, `data_extraction_rules.xml` y `backup_rules.xml` para excluir credenciales locales y SQLite de copias en la nube o transferencias D2D en Android 12+, y caché temporal controlada en `cacheDir/fotos` vía `FileProvider`.
+- **Red y serialización:** Retrofit 3, OkHttp (`AuthInterceptor` + `HttpLoggingInterceptor` condicionado a `BuildConfig.DEBUG` + cliente aislado para Cloudinary), `kotlinx.serialization` y `ConnectivityManager` (`AndroidObservadorConectividad` consumido vía `ObservarConectividadUseCase`).
+- **Hardware del dispositivo (5 integraciones completas con Clean Architecture, Hilt y Casos de Uso):**
+  - **Cámara y galería:** `ActivityResultContracts.TakePicture()` (vía `FileProvider` y `AlmacenTemporalFotos`) y `PickVisualMedia()` + compresión JPEG/EXIF con reciclaje de `Bitmap` (`PrepararCapturaFotoUseCase`, `PrepararImagenRecetaUseCase`, `SubirImagenRecetaUseCase`).
+  - **Bocina (Text-to-Speech):** `AndroidTtsEngine` (DataSource) → `TtsRepositoryImpl` (`TtsEngine`) → `RecetaTtsServiceImpl` → `ObservarLecturaRecetaUseCase` y `ControlarLecturaRecetaUseCase`.
+  - **Micrófono (Comandos de voz):** `AndroidSpeechRecognizerEngine` (DataSource) → `ReconocedorVozRepositoryImpl` (`ReconocedorVozEngine`) → `ObservarEstadoVozUseCase` y `ControlarReconocimientoVozUseCase` (permiso `RECORD_AUDIO`, rechazo simple/permanente con acceso a Ajustes y `EstadoVoz` puro en dominio mapeado a `VozUiState`).
+  - **Vibración (Temporizador de cocina):** `AndroidVibradorEngine` (DataSource) → `VibradorRepositoryImpl` (`VibradorEngine`) → `ControlarVibracionUseCase`.
+  - **Almacenamiento local:** Room SQLite + gestión segura de archivos temporales de captura con limpieza automática al cancelar, procesar o iniciar la aplicación (`LimpiarTemporalesFotosUseCase`).
 - **Trabajo en segundo plano y Push (FCM):** Firebase Cloud Messaging (`com.google.gms.google-services` 4.4.2, `firebase-bom` 33.7.0, `firebase-messaging`) para notificaciones de nuevas recetas de cocineros seguidos y likes, coordinado con WorkManager (`LikesWorker` y `RecomendacionWorker`) para evitar duplicaciones.
 - **Gestión de versiones:** Gradle 8.9, KSP y Version Catalog (`gradle/libs.versions.toml`).
 
@@ -26,12 +27,14 @@ Aplicación Android nativa construida con **Kotlin**, **Jetpack Compose (Materia
 ```text
 app/src/main/java/com/perezgomez/recetario/
 ├── core/
-│   ├── database/          # RecetarioDatabase (Room v3, MIGRATION_1_2, MIGRATION_2_3), TypeConverters, DatabaseModule
-│   ├── di/                # NetworkModule, ConnectivityModule
-│   ├── domain/            # AppException, UnauthorizedException (401), ForbiddenException (403), Validadores
+│   ├── database/          # RecetarioDatabase (Room v3, exportSchema = true, MIGRATION_1_2, MIGRATION_2_3 sin fallback destructivo), TypeConverters, DatabaseModule
+│   ├── di/                # NetworkModule (logging condicionado a DEBUG), ConnectivityModule
+│   ├── domain/            # AppException, UnauthorizedException (401), ForbiddenException (403), Validadores, ObservarConectividadUseCase
 │   ├── hardware/
 │   │   ├── storage/       # AlmacenTemporalFotos (domain), AndroidAlmacenTemporalFotos (data), UseCases, StorageModule
-│   │   └── tts/           # TtsEngine (domain), AndroidTtsEngine (data), TtsModule
+│   │   ├── tts/           # TtsEngine (domain), AndroidTtsEngine + TtsRepositoryImpl (data), Observar/ControlarLecturaRecetaUseCase, TtsModule
+│   │   ├── voz/           # ReconocedorVozEngine + EstadoVoz (domain), AndroidSpeechRecognizerEngine + ReconocedorVozRepositoryImpl (data), UseCases, VozModule
+│   │   └── vibracion/     # VibradorEngine (domain), AndroidVibradorEngine + VibradorRepositoryImpl (data), ControlarVibracionUseCase, VibracionModule
 │   ├── navigation/        # Rutas, AppNavHost
 │   ├── network/           # ApiCaller, AuthInterceptor, ObservadorConectividad, TokenProvider
 │   ├── notificaciones/    # FCM (RecetarioFirebaseMessagingService, RemoteDispositivoFcmRepository, NotificacionNavBus, FcmSesionViewModel), canales y WorkManager
@@ -128,10 +131,10 @@ Rutas y contratos implementados en los `ApiService` y DTOs de Android (contrasta
 - **Persistencia completa:** almacena metadatos (`autorId`, `autorNombre`), ingredientes con cantidades y unidades, pasos de preparación (`RecetarioTypeConverters`) y cocineros seguidos (`seguimientos_usuario` + `receta_estado_usuario.siguiendoAutor`).
 - **Aislamiento estricto por usuario:** las tablas `receta_estado_usuario` (con `ON DELETE CASCADE`) y `seguimientos_usuario` se particionan por `actorKey` (`USER#<userId>` vs `ANON`), evitando fugas de propiedad, favoritos, likes o seguimientos entre cuentas y visitantes.
 - **Consistencia de seguimiento y reconexión automática:** `RemoteFollowRepository` actualiza `seguimientos_usuario` y todas las recetas del mismo autor en `receta_estado_usuario` únicamente tras confirmación exitosa del servidor; `sincronizarSeguidos()` limpia además estados obsoletos (`reemplazarSiguiendoPorAutores`) cuando el usuario deja de seguir a un cocinero. `AndroidObservadorConectividad` dispara la actualización de caché de recetas y seguimiento al recuperar conectividad.
-- **Migraciones seguras sin pérdida de datos:**
+- **Migraciones seguras sin pérdida de datos (`exportSchema = true`, sin `fallbackToDestructiveMigration()`):**
   - `MIGRATION_1_2`: añade columnas opcionales `autorId` y `autorNombre` en `recetas`.
   - `MIGRATION_2_3`: añade `siguiendoAutor` (`INTEGER NOT NULL DEFAULT 0`) en `receta_estado_usuario` y crea la tabla `seguimientos_usuario` con índice por `actorKey`.
-  - Ambas migraciones están verificadas con pruebas instrumentadas reales en SQLite (`RecetarioDatabaseRoomTest`).
+  - Las rutas `v1→v2`, `v2→v3` y `v1→v3` están verificadas con pruebas instrumentadas reales en SQLite (`RecetarioDatabaseRoomTest`, 8 pruebas) y esquema exportado en `app/schemas/`.
 
 ---
 
@@ -186,8 +189,8 @@ Configurados en `RemoteContactoRepository.CANALES_OFICIALES` (activos para Visit
 ```
 
 ### Cobertura de pruebas verificada
-- **Pruebas unitarias y de contrato HTTP simuladas (`src/test` — 226 pruebas en 30 suites, 0 fallos):** validadores, `RolUsuario`, `RegisterRoleAndPermissionsTest` (selector obligatorio de rol, JSON real en `POST /register` con campo `password` y `rol`, rol del servidor como fuente de verdad), `ApiCaller` (401/403), `RecetaRepositoryImpl`, `RemoteFollowRepository` (mutaciones confirmadas, aislamiento por usuario, limpieza de `siguiendoAutor` obsoleto en `sincronizarSeguidos` y protección contra cierre en vuelo), `RemoteDispositivoFcmRepository` (registro, deduplicación, `onNewToken`, fallo de `DELETE /devices`, logout offline + revocación diferida sin JWT, `401`, rotación en cambio de cuenta, token desconocido y condiciones de carrera), `FcmNotificacionesUseCasesTest`, `RemoteContactoRepository` + `RemoteContactoRepositoryCanalesTest`, mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones locales/WorkManager, almacenamiento temporal de fotos, casos de uso y ViewModels.
+- **Pruebas unitarias y de contrato HTTP simuladas (`src/test` — 236 pruebas en 32 suites, 0 fallos):** validadores, `RolUsuario`, `LoginViewModelTest` (validación de campos, éxito, credenciales inválidas, error de red, estado de carga y protección contra doble envío, error de servidor, roles `EXPLORADOR`/`COCINERO` y resolución de navegación), `RegisterRoleAndPermissionsTest` (selector obligatorio de rol, JSON real en `POST /register` con campo `password` y `rol`, rol del servidor como fuente de verdad), `ApiCaller` (401/403), `RecetaRepositoryImpl`, `RemoteFollowRepository` (mutaciones confirmadas, aislamiento por usuario, limpieza de `siguiendoAutor` obsoleto en `sincronizarSeguidos` y protección contra cierre en vuelo), `RemoteDispositivoFcmRepository` (registro, deduplicación, `onNewToken`, fallo de `DELETE /devices`, logout offline + revocación diferida sin JWT, `401`, rotación en cambio de cuenta, token desconocido y condiciones de carrera), `FcmNotificacionesUseCasesTest`, `HardwareAndArchitectureUseCasesTest` (casos de uso de TTS, micrófono, vibración, conectividad, notificaciones y `FcmSesionViewModel`), `RemoteContactoRepository` + `RemoteContactoRepositoryCanalesTest`, `FormViewModelTest` (incluyendo estado de error y reintento en precarga de edición), mappers, `RecetarioTypeConverters`, `RecetaTtsService`, notificaciones locales/WorkManager, almacenamiento temporal de fotos y los 8 ViewModels de la aplicación.
 - **Análisis estático (`lintDebug`):** **0 errores**, **69 advertencias** (únicamente avisos informativos de versiones más recientes de dependencias en `gradle/libs.versions.toml`; 0 advertencias de seguridad, manifiesto, recursos o código propio).
-- **Pruebas instrumentadas en `Pixel_8_API35` (`connectedDebugAndroidTest` — 52 pruebas en 9 suites, 0 fallos):**
-  - *Verificaciones reales de dispositivo/SDK:* inicialización real de `FirebaseApp`, generación real de token FCM desde el emulador (sin exponerlo en logs), creación de canales (`nuevas_recetas`, `likes`, `recomendaciones`), cancelación de notificaciones activas al cerrar sesión, supresión de push y deep-links privados sin sesión, SQLite Room real (`v1→v3`, `v2→v3`, `reemplazarSiguiendoPorAutores`), almacenamiento `FileProvider` y TTS nativo.
-  - *Verificaciones UI/E2E con repositorios fake inyectados por Hilt:* `RolesPermisosInstrumentedTest` (2), `FollowInstrumentedTest` (2), `FcmInstrumentedTest` (5), `ContactoInstrumentedTest` (2), `HardwareStorageInstrumentedTest` (3), `RecetarioDatabaseRoomTest` (7), `OfflineRoomTtsInstrumentedTest` (2), `RecetarioInstrumentedTest` (5) y `VisualRedesignCaptureTest` (24).
+- **Pruebas instrumentadas en `Pixel_8_API35` (`connectedDebugAndroidTest` — 55 pruebas en 10 suites, 0 fallos):**
+  - *Verificaciones reales de dispositivo/SDK:* inicialización real de `FirebaseApp`, generación real de token FCM desde el emulador (sin exponerlo en logs), creación de canales (`nuevas_recetas`, `likes`, `recomendaciones`), cancelación de notificaciones activas al cerrar sesión, supresión de push y deep-links privados sin sesión, SQLite Room real (`v1→v2`, `v2→v3`, `v1→v3` y `reemplazarSiguiendoPorAutores`), almacenamiento `FileProvider`, TTS nativo, micrófono (`AndroidSpeechRecognizerEngine` vía `ReconocedorVozRepositoryImpl` y UseCases) y vibración (`AndroidVibradorEngine` vía `VibradorRepositoryImpl` y `ControlarVibracionUseCase`).
+  - *Verificaciones UI/E2E con repositorios fake inyectados por Hilt:* `RolesPermisosInstrumentedTest` (2), `FollowInstrumentedTest` (2), `FcmInstrumentedTest` (5), `ContactoInstrumentedTest` (2), `HardwareStorageInstrumentedTest` (3), `HardwareVozVibracionInstrumentedTest` (2), `RecetarioDatabaseRoomTest` (8), `OfflineRoomTtsInstrumentedTest` (2), `RecetarioInstrumentedTest` (5) y `VisualRedesignCaptureTest` (24).
