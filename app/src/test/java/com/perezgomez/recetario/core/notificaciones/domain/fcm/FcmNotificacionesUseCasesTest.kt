@@ -229,9 +229,10 @@ class FcmNotificacionesUseCasesTest {
             sincronizarPerfilUseCase = SincronizarPerfilUseCase(auth),
             obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
             cerrarSesionUseCase = CerrarSesionUseCase(auth),
-            notificadorSistema = notificador,
-            notificacionNavBus = navBus,
-            observadorConectividad = conectividad,
+            inicializarCanalesNotificacionUseCase = com.perezgomez.recetario.core.notificaciones.domain.InicializarCanalesNotificacionUseCase(notificador),
+            gestionarDestinoNotificacionUseCase = GestionarDestinoNotificacionUseCase(navBus),
+            observarConectividadUseCase = com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase(conectividad),
+            controlarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ControlarLecturaRecetaUseCase(com.perezgomez.recetario.util.FakeRecetaTtsService()),
             observarEstadoFcmUseCase = ObservarEstadoFcmUseCase(fcmRepo),
         )
 
@@ -274,9 +275,10 @@ class FcmNotificacionesUseCasesTest {
             sincronizarPerfilUseCase = SincronizarPerfilUseCase(auth),
             obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
             cerrarSesionUseCase = CerrarSesionUseCase(auth),
-            notificadorSistema = notificador,
-            notificacionNavBus = navBus,
-            observadorConectividad = conectividad,
+            inicializarCanalesNotificacionUseCase = com.perezgomez.recetario.core.notificaciones.domain.InicializarCanalesNotificacionUseCase(notificador),
+            gestionarDestinoNotificacionUseCase = GestionarDestinoNotificacionUseCase(navBus),
+            observarConectividadUseCase = com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase(conectividad),
+            controlarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ControlarLecturaRecetaUseCase(com.perezgomez.recetario.util.FakeRecetaTtsService()),
             observarEstadoFcmUseCase = ObservarEstadoFcmUseCase(fcmRepo),
         )
 

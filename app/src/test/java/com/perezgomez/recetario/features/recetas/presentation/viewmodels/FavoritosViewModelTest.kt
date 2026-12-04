@@ -86,7 +86,7 @@ class FavoritosViewModelTest {
             auth,
             com.perezgomez.recetario.util.FakeNotificadorSistema(),
         ),
-        observadorConectividad = red,
+        observarConectividadUseCase = com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase(red),
     )
 
     @Test

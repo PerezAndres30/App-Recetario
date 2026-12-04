@@ -1,6 +1,6 @@
 package com.perezgomez.recetario.features.contacto.domain.usecases
 
-import com.perezgomez.recetario.features.contacto.data.repositories.PendingRemoteContactoRepository
+import com.perezgomez.recetario.core.domain.error.AppException
 import com.perezgomez.recetario.features.contacto.data.repositories.RemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalContactoDirecto
@@ -77,8 +77,11 @@ class ContactoUseCasesTest {
     }
 
     @Test
-    fun enviarMensaje_conPendingRemoteRepository_noSimulaExitoEnProduccion() = runTest {
-        val useCase = EnviarMensajeContactoUseCase(validador, PendingRemoteContactoRepository())
+    fun enviarMensaje_cuandoServidorNoDisponible_propagaFalloSinSimularExito() = runTest {
+        val repoFallo = FakeContactoRepository(
+            resultadoEnvio = Result.failure(AppException("Servicio de contacto pendiente de despliegue.")),
+        )
+        val useCase = EnviarMensajeContactoUseCase(validador, repoFallo)
 
         val resultado = useCase(
             SolicitudContacto(
@@ -126,7 +129,9 @@ class ContactoUseCasesTest {
 
     @Test
     fun prepararAccionDirecta_sinDatosOficiales_fallaSinInventarDestinos() {
-        val useCase = PrepararAccionContactoDirectoUseCase(PendingRemoteContactoRepository())
+        val useCase = PrepararAccionContactoDirectoUseCase(
+            FakeContactoRepository(canales = CanalesContacto(null, null, null)),
+        )
 
         assertTrue(useCase(CanalContactoDirecto.CORREO).isFailure)
         assertTrue(useCase(CanalContactoDirecto.TELEFONO).isFailure)

@@ -468,4 +468,62 @@ class RecetarioDatabaseRoomTest {
         // Aislamiento: USER#luis conserva su estado intacto
         assertTrue(dao.observarPorId("r-sofia", "USER#luis").first()!!.toDomain().siguiendoAutor)
     }
+
+    @Test
+    fun migracionV1aV2_preservaDatosExistentesYAgregaColumnasDeAutorSinFallbackDestructivo() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val dbName = "recetario_migracion_v1_v2_test.db"
+        context.deleteDatabase(dbName)
+
+        val helperV1 = object : SQLiteOpenHelper(context, dbName, null, 1) {
+            override fun onCreate(db: SQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `recetas` (`id` TEXT NOT NULL, `titulo` TEXT NOT NULL, `descripcion` TEXT NOT NULL, `categoria` TEXT NOT NULL, `tiempoMinutos` INTEGER NOT NULL, `porciones` INTEGER NOT NULL, `ingredientes` TEXT NOT NULL, `pasos` TEXT NOT NULL, `creadaEn` TEXT NOT NULL, `actualizadaEn` TEXT NOT NULL, `imagenUrl` TEXT, `imagenPublicId` TEXT, `likesCount` INTEGER NOT NULL, `enCatalogoPublico` INTEGER NOT NULL, `actualizadoLocalEn` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `receta_estado_usuario` (`actorKey` TEXT NOT NULL, `recetaId` TEXT NOT NULL, `esPropia` INTEGER NOT NULL, `esFavorito` INTEGER NOT NULL, `leDiLike` INTEGER NOT NULL, `favorita` INTEGER NOT NULL, `enMisRecetas` INTEGER NOT NULL, `enFavoritos` INTEGER NOT NULL, PRIMARY KEY(`actorKey`, `recetaId`), FOREIGN KEY(`recetaId`) REFERENCES `recetas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+                )
+            }
+            override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+
+        try {
+            helperV1.writableDatabase.use { db ->
+                db.execSQL(
+                    "INSERT INTO recetas VALUES ('r-v1-a-v2','Enchiladas Verdes','Clásicas','comida',35,4,'[]','[]','2026-11-20T10:00:00Z','2026-11-20T10:00:00Z',NULL,NULL,7,1,1700000000000)",
+                )
+            }
+            helperV1.close()
+
+            // Ejecutamos MIGRATION_1_2 sobre SupportSQLiteDatabase real mediante FrameworkSQLiteOpenHelperFactory
+            val configV2 = androidx.sqlite.db.SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : androidx.sqlite.db.SupportSQLiteOpenHelper.Callback(2) {
+                    override fun onCreate(db: androidx.sqlite.db.SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(
+                        db: androidx.sqlite.db.SupportSQLiteDatabase,
+                        oldVersion: Int,
+                        newVersion: Int,
+                    ) {
+                        assertEquals(1, oldVersion)
+                        assertEquals(2, newVersion)
+                        RecetarioDatabase.MIGRATION_1_2.migrate(db)
+                    }
+                })
+                .build()
+            val openHelperV2 = androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory().create(configV2)
+            openHelperV2.use { helper ->
+                val dbV2 = helper.writableDatabase
+                dbV2.query("SELECT titulo, autorId, autorNombre FROM recetas WHERE id = 'r-v1-a-v2'").use { c ->
+                    assertTrue(c.moveToFirst())
+                    assertEquals("Enchiladas Verdes", c.getString(0))
+                    assertTrue(c.isNull(1))
+                    assertTrue(c.isNull(2))
+                }
+            }
+        } finally {
+            helperV1.close()
+            context.deleteDatabase(dbName)
+        }
+    }
 }

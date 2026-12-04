@@ -87,10 +87,12 @@ class DetalleHardwareTest {
             authRepository,
             com.perezgomez.recetario.util.FakeNotificadorSistema(),
         ),
-        recetaTtsService = fakeTtsService,
-        reconocedorVozEngine = fakeVozEngine,
-        vibradorEngine = fakeVibradorEngine,
-        observadorConectividad = conectividad,
+        observarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ObservarLecturaRecetaUseCase(fakeTtsService),
+        controlarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ControlarLecturaRecetaUseCase(fakeTtsService),
+        observarEstadoVozUseCase = com.perezgomez.recetario.core.hardware.voz.domain.usecase.ObservarEstadoVozUseCase(fakeVozEngine),
+        controlarReconocimientoVozUseCase = com.perezgomez.recetario.core.hardware.voz.domain.usecase.ControlarReconocimientoVozUseCase(fakeVozEngine),
+        controlarVibracionUseCase = com.perezgomez.recetario.core.hardware.vibracion.domain.usecase.ControlarVibracionUseCase(fakeVibradorEngine),
+        observarConectividadUseCase = com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase(conectividad),
         savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to receta.id)),
     )
 

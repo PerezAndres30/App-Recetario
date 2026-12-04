@@ -485,4 +485,24 @@ class FormViewModelTest {
         assertEquals(1, fcm.llamadasMarcarPendiente)
         assertEquals(1, fcm.llamadasInvalidarPorExpiracion)
     }
+
+    @Test
+    fun modoEdicion_errorAlCargar_exponeErrorCargaInicialYReintentoRecuperaDatos() = runTest {
+        recetaRepository.recetas.add(recetaExistente)
+        recetaRepository.deberiaFallar = true
+
+        val vm = crearViewModel(savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")))
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.cargando)
+        assertNotNull(vm.uiState.value.errorCargaInicial)
+
+        // Al reintentar cuando se recupera la red, limpia errorCargaInicial y precarga los campos
+        recetaRepository.deberiaFallar = false
+        vm.cargarReceta()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(null, vm.uiState.value.errorCargaInicial)
+        assertEquals("Tacos al Pastor", vm.uiState.value.titulo)
+    }
 }

@@ -1,9 +1,9 @@
 package com.perezgomez.recetario.features.contacto.presentation.viewmodels
 
+import com.perezgomez.recetario.core.domain.error.AppException
 import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
-import com.perezgomez.recetario.features.contacto.data.repositories.PendingRemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.data.repositories.RemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalContactoDirecto
@@ -32,9 +32,15 @@ class ContactoViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
+    private fun fakeContactoSinCanales(): ContactoRepository = object : ContactoRepository {
+        override fun obtenerCanalesContacto(): CanalesContacto = CanalesContacto(null, null, null)
+        override suspend fun enviarMensaje(solicitud: SolicitudContacto): Result<Unit> =
+            Result.failure(AppException("El servicio de contacto está pendiente de despliegue en el servidor."))
+    }
+
     private fun crearViewModel(
         usuario: Usuario? = null,
-        repo: ContactoRepository = PendingRemoteContactoRepository(),
+        repo: ContactoRepository = fakeContactoSinCanales(),
     ): ContactoViewModel {
         val validador = ValidarFormularioContactoUseCase()
         return ContactoViewModel(
