@@ -109,6 +109,17 @@ interface RecetaDao {
     )
     suspend fun actualizarSiguiendoPorAutor(actorKey: String, autorId: String, siguiendo: Boolean)
 
+    @Query("UPDATE receta_estado_usuario SET siguiendoAutor = 0 WHERE actorKey = :actorKey")
+    suspend fun desmarcarSiguiendoDeActor(actorKey: String)
+
+    @Transaction
+    suspend fun reemplazarSiguiendoPorAutores(actorKey: String, autorIdsSeguidos: List<String>) {
+        desmarcarSiguiendoDeActor(actorKey)
+        autorIdsSeguidos.forEach { autorId ->
+            actualizarSiguiendoPorAutor(actorKey, autorId, true)
+        }
+    }
+
     @Query("DELETE FROM recetas WHERE id = :id")
     suspend fun eliminarReceta(id: String)
 

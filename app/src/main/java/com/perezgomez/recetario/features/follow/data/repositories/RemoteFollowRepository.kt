@@ -73,12 +73,14 @@ class RemoteFollowRepository @Inject constructor(
         val actorKey = actorKeyDe(userId)
         return apiCaller.call { api.consultarSeguimiento(cocineroId) }
             .map { dto ->
-                persistirEstadoConfirmado(
-                    actorKey = actorKey,
-                    autorId = dto.autorId,
-                    siguiendo = dto.siguiendo,
-                    seguidores = dto.seguidores,
-                )
+                if (resolverUsuarioAutenticadoId() == userId) {
+                    persistirEstadoConfirmado(
+                        actorKey = actorKey,
+                        autorId = dto.autorId,
+                        siguiendo = dto.siguiendo,
+                        seguidores = dto.seguidores,
+                    )
+                }
                 EstadoSeguimiento(
                     cocineroId = dto.autorId,
                     siguiendo = dto.siguiendo,
@@ -104,9 +106,10 @@ class RemoteFollowRepository @Inject constructor(
                         actualizadoLocalEn = ahora,
                     )
                 }
-                seguimientoDao.reemplazarSeguidos(actorKey, entidades)
-                entidades.forEach { entidad ->
-                    recetaDao.actualizarSiguiendoPorAutor(actorKey, entidad.autorId, true)
+                if (resolverUsuarioAutenticadoId() == userId) {
+                    seguimientoDao.reemplazarSeguidos(actorKey, entidades)
+                    // Limpia estados obsoletos en receta_estado_usuario y remarca solo los autores vigentes.
+                    recetaDao.reemplazarSiguiendoPorAutores(actorKey, entidades.map { it.autorId })
                 }
                 respuesta.seguidos.map {
                     CocineroSeguido(
@@ -130,12 +133,14 @@ class RemoteFollowRepository @Inject constructor(
         val actorKey = actorKeyDe(userId)
         return apiCaller.call { api.seguir(cocineroId) }
             .map { dto ->
-                persistirEstadoConfirmado(
-                    actorKey = actorKey,
-                    autorId = dto.autorId,
-                    siguiendo = dto.siguiendo,
-                    seguidores = dto.seguidores,
-                )
+                if (resolverUsuarioAutenticadoId() == userId) {
+                    persistirEstadoConfirmado(
+                        actorKey = actorKey,
+                        autorId = dto.autorId,
+                        siguiendo = dto.siguiendo,
+                        seguidores = dto.seguidores,
+                    )
+                }
                 EstadoSeguimiento(
                     cocineroId = dto.autorId,
                     siguiendo = dto.siguiendo,
@@ -154,12 +159,14 @@ class RemoteFollowRepository @Inject constructor(
         val actorKey = actorKeyDe(userId)
         return apiCaller.call { api.dejarDeSeguir(cocineroId) }
             .map { dto ->
-                persistirEstadoConfirmado(
-                    actorKey = actorKey,
-                    autorId = dto.autorId,
-                    siguiendo = dto.siguiendo,
-                    seguidores = dto.seguidores,
-                )
+                if (resolverUsuarioAutenticadoId() == userId) {
+                    persistirEstadoConfirmado(
+                        actorKey = actorKey,
+                        autorId = dto.autorId,
+                        siguiendo = dto.siguiendo,
+                        seguidores = dto.seguidores,
+                    )
+                }
                 EstadoSeguimiento(
                     cocineroId = dto.autorId,
                     siguiendo = dto.siguiendo,

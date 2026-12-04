@@ -71,12 +71,14 @@ class RecetaRepositoryImpl @Inject constructor(
         return recetaDao.observarPorId(id, actorKey).map { it?.toDomain() }
     }
 
-    override suspend fun listar(soloMias: Boolean): Result<List<Receta>> =
-        apiCaller.call { api.listar(if (soloMias) true else null) }
+    override suspend fun listar(soloMias: Boolean): Result<List<Receta>> {
+        val actorInicial = resolverActorKey()
+        return apiCaller.call { api.listar(if (soloMias) true else null) }
             .map { respuesta -> respuesta.recetas.toDomainList() }
             .onSuccess { recetas ->
                 val ahora = System.currentTimeMillis()
                 val actorKey = resolverActorKey()
+                if (actorKey != actorInicial) return@onSuccess
                 if (soloMias) {
                     val userKey = resolverUserActorKeyOrNull() ?: return@onSuccess
                     val propias = recetas.filter { it.esPropia }
@@ -120,12 +122,15 @@ class RecetaRepositoryImpl @Inject constructor(
                     }
                 }
             }
+    }
 
-    override suspend fun obtener(id: String): Result<Receta> =
-        apiCaller.call { api.obtener(id) }
+    override suspend fun obtener(id: String): Result<Receta> {
+        val actorInicial = resolverActorKey()
+        return apiCaller.call { api.obtener(id) }
             .map { it.toDomain() }
             .onSuccess { receta ->
                 val actorKey = resolverActorKey()
+                if (actorKey != actorInicial) return@onSuccess
                 val esVisitante = actorKey == ACTOR_ANON
                 val estadoBase = receta.toEstadoUsuarioEntity(
                     actorKey = actorKey,
@@ -151,6 +156,7 @@ class RecetaRepositoryImpl @Inject constructor(
                     sincronizarSeguimientosDesdeRecetas(actorKey, listOf(receta), System.currentTimeMillis())
                 }
             }
+    }
 
     override suspend fun crear(receta: Receta): Result<Receta> =
         apiCaller.call { api.crear(receta.toRequestDto(incluirFavorita = false)) }
