@@ -3,7 +3,7 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
-import com.perezgomez.recetario.core.network.ObservadorConectividad
+import com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
@@ -40,7 +40,7 @@ class HomeViewModel @Inject constructor(
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
     private val desasociarDispositivoFcmUseCase: DesasociarDispositivoFcmUseCase,
-    private val observadorConectividad: ObservadorConectividad,
+    private val observarConectividadUseCase: ObservarConectividadUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -51,7 +51,7 @@ class HomeViewModel @Inject constructor(
                 puedeGestionarRecetas = puedeGestionar,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
                 modo = if (puedeGestionar) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
-                sinConexion = !observadorConectividad.estaConectado.value,
+                sinConexion = !observarConectividadUseCase.estaConectado.value,
             )
         },
     )
@@ -66,12 +66,12 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            observadorConectividad.estaConectado.collect { conectado ->
+            observarConectividadUseCase.estaConectado.collect { conectado ->
                 _uiState.update { it.copy(sinConexion = !conectado) }
             }
         }
         viewModelScope.launch {
-            observadorConectividad.reconexion.collect {
+            observarConectividadUseCase.reconexion.collect {
                 if (haSolicitadoCarga && !_uiState.value.actualizando) {
                     cargar()
                 }

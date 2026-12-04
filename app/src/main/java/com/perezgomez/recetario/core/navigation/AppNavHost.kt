@@ -14,7 +14,6 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DestinoNotificacion
 import com.perezgomez.recetario.core.notificaciones.presentation.FcmSesionViewModel
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.presentation.screens.BienvenidaScreen
 import com.perezgomez.recetario.features.auth.presentation.screens.LoginScreen
 import com.perezgomez.recetario.features.auth.presentation.screens.RegisterScreen
@@ -35,7 +34,6 @@ import com.perezgomez.recetario.features.recetas.presentation.viewmodels.HomeVie
 @Composable
 fun AppNavHost(
     startDestination: String,
-    authRepository: AuthRepository,
     fcmSesionViewModel: FcmSesionViewModel,
     navController: NavHostController = rememberNavController(),
 ) {
@@ -82,12 +80,9 @@ fun AppNavHost(
                 viewModel = hiltViewModel<LoginViewModel>(),
                 onAutenticado = {
                     fcmSesionViewModel.onSesionAutenticada()
-                    val destino = if (authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true) {
-                        Rutas.HOME
-                    } else {
-                        Rutas.EXPLORAR
-                    }
-                    navController.irADestinoLimpiandoPila(destino)
+                    navController.irADestinoLimpiandoPila(
+                        fcmSesionViewModel.resolverDestinoTrasAutenticacion(),
+                    )
                 },
                 onIrARegistro = { navController.navigate(Rutas.REGISTRO) },
                 onContinuarComoVisitante = { navController.navigate(Rutas.EXPLORAR) },
@@ -99,12 +94,9 @@ fun AppNavHost(
                 viewModel = hiltViewModel<RegisterViewModel>(),
                 onRegistrado = {
                     fcmSesionViewModel.onSesionAutenticada()
-                    val destino = if (authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true) {
-                        Rutas.HOME
-                    } else {
-                        Rutas.EXPLORAR
-                    }
-                    navController.irADestinoLimpiandoPila(destino)
+                    navController.irADestinoLimpiandoPila(
+                        fcmSesionViewModel.resolverDestinoTrasAutenticacion(),
+                    )
                 },
                 onVolver = { navController.popBackStack() },
                 onContinuarComoVisitante = { navController.navigate(Rutas.EXPLORAR) },
@@ -120,10 +112,10 @@ fun AppNavHost(
                 mensajeNav = mensajeNav,
                 onMensajeNavMostrado = { entry.savedStateHandle.set<String>(Rutas.MENSAJE_NAV, null) },
                 onNuevaReceta = {
-                    val usuario = authRepository.usuarioActual()
-                    if (authRepository.haySesion() && usuario?.rol?.puedeGestionarRecetas == true) {
+                    val sesion = fcmSesionViewModel.obtenerSesionActual()
+                    if (sesion.autenticado && sesion.puedeGestionarRecetas) {
                         navController.navigate(Rutas.formulario())
-                    } else if (authRepository.haySesion()) {
+                    } else if (sesion.autenticado) {
                         navController.currentBackStackEntry?.savedStateHandle?.set(
                             Rutas.MENSAJE_NAV,
                             "Acceso denegado: tu rol actual es de solo lectura.",
@@ -144,12 +136,12 @@ fun AppNavHost(
 
         // Mis recetas: exclusivo para usuarios autenticados con rol COCINERO
         composable(Rutas.HOME) { entry ->
-            val usuario = authRepository.usuarioActual()
-            if (!authRepository.haySesion()) {
+            val sesion = fcmSesionViewModel.obtenerSesionActual()
+            if (!sesion.autenticado) {
                 LaunchedEffect(Unit) {
                     navController.irABienvenidaLimpiandoPila()
                 }
-            } else if (usuario?.rol?.puedeGestionarRecetas != true) {
+            } else if (!sesion.puedeGestionarRecetas) {
                 LaunchedEffect(Unit) {
                     navController.irADestinoLimpiandoPila(Rutas.EXPLORAR)
                 }
@@ -174,7 +166,7 @@ fun AppNavHost(
 
         // Favoritos: exclusivo para usuarios autenticados
         composable(Rutas.FAVORITOS) {
-            if (!authRepository.haySesion()) {
+            if (!fcmSesionViewModel.obtenerSesionActual().autenticado) {
                 LaunchedEffect(Unit) {
                     navController.navigate(Rutas.LOGIN) {
                         popUpTo(Rutas.FAVORITOS) { inclusive = true }
@@ -193,7 +185,7 @@ fun AppNavHost(
             }
         }
 
-        // Contáctame: accesible tanto para Visitantes como para Cocineros autenticados
+        // Contáctame: accesible tanto para Visitantes como para usuarios autenticados
         composable(Rutas.CONTACTO) {
             ContactoScreen(
                 viewModel = hiltViewModel<ContactoViewModel>(),
@@ -206,15 +198,17 @@ fun AppNavHost(
             arguments = listOf(navArgument(Rutas.ARG_ID) { type = NavType.StringType }),
         ) { entry ->
             val mensajeNav by entry.mensajeNavegacion()
+            val sesionDetalle = fcmSesionViewModel.obtenerSesionActual()
             DetalleScreen(
                 viewModel = hiltViewModel<DetalleViewModel>(),
                 mensajeNav = mensajeNav,
                 onMensajeNavMostrado = { entry.savedStateHandle.set<String>(Rutas.MENSAJE_NAV, null) },
                 onVolver = { navController.popBackStack() },
                 onEditar = { id ->
-                    if (!authRepository.haySesion()) {
+                    val sesion = fcmSesionViewModel.obtenerSesionActual()
+                    if (!sesion.autenticado) {
                         navController.navigate(Rutas.LOGIN)
-                    } else if (authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true) {
+                    } else if (sesion.puedeGestionarRecetas) {
                         navController.navigate(Rutas.formulario(id))
                     } else {
                         navController.currentBackStackEntry?.savedStateHandle?.set(
@@ -225,7 +219,7 @@ fun AppNavHost(
                 },
                 onEliminada = { navController.volverConMensaje("Receta eliminada") },
                 onSesionExpirada = { navController.navigate(Rutas.LOGIN) },
-                estaAutenticado = authRepository.haySesion(),
+                estaAutenticado = sesionDetalle.autenticado,
             )
         }
 
@@ -240,14 +234,14 @@ fun AppNavHost(
                 },
             ),
         ) {
-            val usuario = authRepository.usuarioActual()
-            if (!authRepository.haySesion()) {
+            val sesion = fcmSesionViewModel.obtenerSesionActual()
+            if (!sesion.autenticado) {
                 LaunchedEffect(Unit) {
                     navController.navigate(Rutas.LOGIN) {
                         popUpTo(Rutas.FORMULARIO) { inclusive = true }
                     }
                 }
-            } else if (usuario?.rol?.puedeGestionarRecetas != true) {
+            } else if (!sesion.puedeGestionarRecetas) {
                 LaunchedEffect(Unit) {
                     navController.volverConMensaje("Acceso denegado: tu rol actual no permite editar recetas.")
                 }

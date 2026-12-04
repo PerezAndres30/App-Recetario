@@ -4,11 +4,14 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
-import com.perezgomez.recetario.core.hardware.vibracion.domain.VibradorEngine
+import com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase
+import com.perezgomez.recetario.core.hardware.tts.domain.usecase.ControlarLecturaRecetaUseCase
+import com.perezgomez.recetario.core.hardware.tts.domain.usecase.ObservarLecturaRecetaUseCase
+import com.perezgomez.recetario.core.hardware.vibracion.domain.usecase.ControlarVibracionUseCase
 import com.perezgomez.recetario.core.hardware.voz.domain.ComandoVoz
-import com.perezgomez.recetario.core.hardware.voz.domain.ReconocedorVozEngine
+import com.perezgomez.recetario.core.hardware.voz.domain.usecase.ControlarReconocimientoVozUseCase
+import com.perezgomez.recetario.core.hardware.voz.domain.usecase.ObservarEstadoVozUseCase
 import com.perezgomez.recetario.core.navigation.Rutas
-import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
@@ -17,7 +20,6 @@ import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSe
 import com.perezgomez.recetario.features.follow.domain.usecases.RefrescarEstadoSeguimientoUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
-import com.perezgomez.recetario.features.recetas.domain.tts.RecetaTtsService
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarFavoritoUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.AlternarLikeRecetaUseCase
 import com.perezgomez.recetario.features.recetas.domain.usecases.EliminarRecetaPropiaUseCase
@@ -27,6 +29,7 @@ import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleCon
 import com.perezgomez.recetario.features.recetas.presentation.screens.DetalleUiState
 import com.perezgomez.recetario.features.recetas.presentation.screens.FollowUiState
 import com.perezgomez.recetario.features.recetas.presentation.screens.TemporizadorUiState
+import com.perezgomez.recetario.features.recetas.presentation.screens.toUiState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -51,10 +54,12 @@ class DetalleViewModel @Inject constructor(
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
     private val desasociarDispositivoFcmUseCase: DesasociarDispositivoFcmUseCase,
-    private val recetaTtsService: RecetaTtsService,
-    private val reconocedorVozEngine: ReconocedorVozEngine,
-    private val vibradorEngine: VibradorEngine,
-    private val observadorConectividad: ObservadorConectividad,
+    private val observarLecturaRecetaUseCase: ObservarLecturaRecetaUseCase,
+    private val controlarLecturaRecetaUseCase: ControlarLecturaRecetaUseCase,
+    private val observarEstadoVozUseCase: ObservarEstadoVozUseCase,
+    private val controlarReconocimientoVozUseCase: ControlarReconocimientoVozUseCase,
+    private val controlarVibracionUseCase: ControlarVibracionUseCase,
+    private val observarConectividadUseCase: ObservarConectividadUseCase,
     savedStateHandle: SavedStateHandle,
 ) : ViewModel() {
 
@@ -63,11 +68,11 @@ class DetalleViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(
         DetalleUiState(
             estaAutenticado = obtenerSesionActualUseCase().autenticado,
-            sinConexion = !observadorConectividad.estaConectado.value,
-            ttsState = recetaTtsService.estado.value,
-            vozState = reconocedorVozEngine.estado.value,
+            sinConexion = !observarConectividadUseCase.estaConectado.value,
+            ttsState = observarLecturaRecetaUseCase().value,
+            vozState = observarEstadoVozUseCase().value.toUiState(),
             temporizadorState = TemporizadorUiState(
-                vibradorDisponible = vibradorEngine.tieneVibrador(),
+                vibradorDisponible = controlarVibracionUseCase.tieneVibrador(),
             ),
         ),
     )
@@ -83,32 +88,32 @@ class DetalleViewModel @Inject constructor(
     private var haSolicitadoCarga: Boolean = false
 
     init {
-        reconocedorVozEngine.setOnComandoListener { comando ->
+        controlarReconocimientoVozUseCase.registrarListener { comando ->
             when (comando) {
                 ComandoVoz.CONTINUAR -> onContinuarTts()
                 ComandoVoz.REPETIR -> onRepetirTts()
             }
         }
         viewModelScope.launch {
-            recetaTtsService.estado.collect { estadoTts ->
-                if (estadoTts.estaReproduciendo && reconocedorVozEngine.estado.value.escuchando) {
-                    reconocedorVozEngine.detenerEscucha()
+            observarLecturaRecetaUseCase().collect { estadoTts ->
+                if (estadoTts.estaReproduciendo && observarEstadoVozUseCase().value.escuchando) {
+                    controlarReconocimientoVozUseCase.detenerEscucha()
                 }
                 _uiState.update { it.copy(ttsState = estadoTts) }
             }
         }
         viewModelScope.launch {
-            reconocedorVozEngine.estado.collect { estadoVoz ->
-                _uiState.update { it.copy(vozState = estadoVoz) }
+            observarEstadoVozUseCase().collect { estadoVoz ->
+                _uiState.update { it.copy(vozState = estadoVoz.toUiState()) }
             }
         }
         viewModelScope.launch {
-            observadorConectividad.estaConectado.collect { conectado ->
+            observarConectividadUseCase.estaConectado.collect { conectado ->
                 _uiState.update { it.copy(sinConexion = !conectado) }
             }
         }
         viewModelScope.launch {
-            observadorConectividad.reconexion.collect {
+            observarConectividadUseCase.reconexion.collect {
                 if (haSolicitadoCarga && !_uiState.value.actualizando) {
                     cargar()
                 }
@@ -323,45 +328,45 @@ class DetalleViewModel @Inject constructor(
     /** Inicia la lectura en voz alta de la receta (funciona también con recetas almacenadas localmente en Room). */
     fun onReproducirTts() {
         val receta = (_uiState.value.contenido as? DetalleContenido.Listo)?.receta ?: return
-        recetaTtsService.reproducir(receta)
+        controlarLecturaRecetaUseCase.reproducir(receta)
     }
 
     /** Avanza al siguiente paso de preparación o anuncia la finalización. */
     fun onContinuarTts() {
-        recetaTtsService.continuar()
+        controlarLecturaRecetaUseCase.continuar()
     }
 
     /** Vuelve a escuchar la introducción o el paso actual. */
     fun onRepetirTts() {
-        recetaTtsService.repetir()
+        controlarLecturaRecetaUseCase.repetir()
     }
 
     /** Detiene de inmediato la locución activa (por ejemplo, al salir de la pantalla). */
     fun detenerLectura() {
-        recetaTtsService.detener()
-        reconocedorVozEngine.detenerEscucha()
+        controlarLecturaRecetaUseCase.detener()
+        controlarReconocimientoVozUseCase.detenerEscucha()
     }
 
     /** Alterna la escucha de comandos de voz ("Continuar" / "Repetir"), evitando capturar el TTS. */
     fun onToggleEscuchaVoz() {
-        if (reconocedorVozEngine.estado.value.escuchando) {
-            reconocedorVozEngine.detenerEscucha()
+        if (observarEstadoVozUseCase().value.escuchando) {
+            controlarReconocimientoVozUseCase.detenerEscucha()
             return
         }
         if (_uiState.value.ttsState.estaReproduciendo) {
-            recetaTtsService.detener()
+            controlarLecturaRecetaUseCase.detener()
         }
-        reconocedorVozEngine.iniciarEscucha()
+        controlarReconocimientoVozUseCase.iniciarEscucha()
     }
 
     fun onPermisoVozDenegado(permanente: Boolean) {
-        reconocedorVozEngine.registrarPermisoDenegado(permanente)
+        controlarReconocimientoVozUseCase.registrarPermisoDenegado(permanente)
     }
 
     fun iniciarTemporizador(minutos: Int) {
         val duracionSegundos = (minutos.coerceAtLeast(1)) * 60
         temporizadorJob?.cancel()
-        vibradorEngine.cancelar()
+        controlarVibracionUseCase.cancelar()
 
         _uiState.update {
             it.copy(
@@ -370,7 +375,7 @@ class DetalleViewModel @Inject constructor(
                     segundosRestantes = duracionSegundos,
                     corriendo = true,
                     finalizado = false,
-                    vibradorDisponible = vibradorEngine.tieneVibrador(),
+                    vibradorDisponible = controlarVibracionUseCase.tieneVibrador(),
                 ),
             )
         }
@@ -390,7 +395,7 @@ class DetalleViewModel @Inject constructor(
                     )
                 }
                 if (termino) {
-                    vibradorEngine.vibrarAlertaTemporizador()
+                    controlarVibracionUseCase.vibrarAlertaTemporizador()
                     _uiState.update { it.copy(mensaje = "¡Tiempo de cocina finalizado!") }
                 }
             }
@@ -399,6 +404,7 @@ class DetalleViewModel @Inject constructor(
 
     fun pausarTemporizador() {
         temporizadorJob?.cancel()
+        controlarVibracionUseCase.cancelar()
         _uiState.update {
             it.copy(temporizadorState = it.temporizadorState.copy(corriendo = false))
         }
@@ -406,18 +412,18 @@ class DetalleViewModel @Inject constructor(
 
     fun reiniciarTemporizador() {
         temporizadorJob?.cancel()
-        vibradorEngine.cancelar()
+        controlarVibracionUseCase.cancelar()
         _uiState.update {
             it.copy(
                 temporizadorState = TemporizadorUiState(
-                    vibradorDisponible = vibradorEngine.tieneVibrador(),
+                    vibradorDisponible = controlarVibracionUseCase.tieneVibrador(),
                 ),
             )
         }
     }
 
     fun descartarAlertaTemporizador() {
-        vibradorEngine.cancelar()
+        controlarVibracionUseCase.cancelar()
         _uiState.update {
             it.copy(temporizadorState = it.temporizadorState.copy(finalizado = false))
         }
@@ -437,7 +443,7 @@ class DetalleViewModel @Inject constructor(
         viewModelScope.launch {
             eliminarRecetaPropiaUseCase(recetaId, esPropia)
                 .onSuccess {
-                    recetaTtsService.detener()
+                    controlarLecturaRecetaUseCase.detener()
                     _uiState.update { it.copy(eliminando = false, confirmandoEliminar = false, eliminada = true) }
                 }
                 .onFailure { e ->
@@ -598,9 +604,8 @@ class DetalleViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         temporizadorJob?.cancel()
-        vibradorEngine.cancelar()
-        recetaTtsService.detener()
-        reconocedorVozEngine.setOnComandoListener(null)
-        reconocedorVozEngine.liberar()
+        controlarVibracionUseCase.cancelar()
+        controlarLecturaRecetaUseCase.detener()
+        controlarReconocimientoVozUseCase.liberar()
     }
 }

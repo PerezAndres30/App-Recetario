@@ -2,8 +2,8 @@ package com.perezgomez.recetario
 
 import android.app.Application
 import com.perezgomez.recetario.core.hardware.storage.domain.LimpiarTemporalesFotosUseCase
-import com.perezgomez.recetario.core.notificaciones.data.ProgramadorNotificaciones
-import com.perezgomez.recetario.core.notificaciones.domain.NotificadorSistema
+import com.perezgomez.recetario.core.notificaciones.domain.InicializarCanalesNotificacionUseCase
+import com.perezgomez.recetario.core.notificaciones.domain.ProgramarNotificacionesUseCase
 import dagger.hilt.android.HiltAndroidApp
 import java.util.concurrent.Executors
 import javax.inject.Inject
@@ -12,10 +12,10 @@ import javax.inject.Inject
 class RecetarioApp : Application() {
 
     @Inject
-    lateinit var programadorNotificaciones: ProgramadorNotificaciones
+    lateinit var programarNotificacionesUseCase: ProgramarNotificacionesUseCase
 
     @Inject
-    lateinit var notificadorSistema: NotificadorSistema
+    lateinit var inicializarCanalesNotificacionUseCase: InicializarCanalesNotificacionUseCase
 
     @Inject
     lateinit var limpiarTemporalesFotosUseCase: LimpiarTemporalesFotosUseCase
@@ -23,9 +23,9 @@ class RecetarioApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Crea de inmediato los canales del sistema (nuevas_recetas, likes y recomendaciones) para FCM en segundo plano.
-        notificadorSistema.inicializarCanales()
+        inicializarCanalesNotificacionUseCase()
         // Con KEEP no se duplican: si ya estaban programadas, no se reinician.
-        programadorNotificaciones.programar()
+        programarNotificacionesUseCase()
         // Depura en segundo plano archivos temporales huérfanos de sesiones anteriores.
         Executors.newSingleThreadExecutor().execute {
             limpiarTemporalesFotosUseCase()

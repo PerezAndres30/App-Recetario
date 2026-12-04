@@ -13,14 +13,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import com.perezgomez.recetario.core.navigation.AppNavHost
-import com.perezgomez.recetario.core.navigation.Rutas
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.NotificacionPushParser
 import com.perezgomez.recetario.core.notificaciones.presentation.FcmSesionViewModel
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
-import com.perezgomez.recetario.features.recetas.domain.tts.RecetaTtsService
 import com.perezgomez.recetario.ui.theme.RecetarioTheme
 import dagger.hilt.android.AndroidEntryPoint
-import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -42,12 +38,6 @@ class MainActivity : ComponentActivity() {
         if (!concedido) permisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
-    @Inject
-    lateinit var authRepository: AuthRepository
-
-    @Inject
-    lateinit var recetaTtsService: RecetaTtsService
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -65,21 +55,13 @@ class MainActivity : ComponentActivity() {
             procesarIntentNotificacion(intent)
         }
 
-        // Navegación inicial directa según el rol autenticado (sin redirecciones innecesarias):
-        // - Sin sesión -> Bienvenida
-        // - Cocinero -> Mis recetas (HOME)
-        // - Explorador -> Explorar recetas (EXPLORAR)
-        val inicio = when {
-            !authRepository.haySesion() -> Rutas.BIENVENIDA
-            authRepository.usuarioActual()?.rol?.puedeGestionarRecetas == true -> Rutas.HOME
-            else -> Rutas.EXPLORAR
-        }
+        // Navegación inicial resuelta mediante ViewModel + ObtenerSesionActualUseCase (sin acceso a repositorios).
+        val inicio = fcmSesionViewModel.resolverDestinoInicial()
 
         setContent {
             RecetarioTheme {
                 AppNavHost(
                     startDestination = inicio,
-                    authRepository = authRepository,
                     fcmSesionViewModel = fcmSesionViewModel,
                 )
             }
@@ -104,7 +86,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         if (isFinishing) {
-            recetaTtsService.liberar()
+            fcmSesionViewModel.liberarRecursosTts()
         }
         super.onDestroy()
     }

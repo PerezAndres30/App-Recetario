@@ -79,7 +79,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.perezgomez.recetario.core.hardware.voz.domain.EstadoVoz
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -357,7 +356,7 @@ fun DetalleContent(
 private fun DetalleCuerpo(
     receta: Receta,
     ttsState: EstadoLectura,
-    vozState: EstadoVoz,
+    vozState: VozUiState,
     temporizadorState: TemporizadorUiState,
     followState: FollowUiState,
     estaAutenticado: Boolean,
@@ -673,7 +672,7 @@ private fun ChipDatoCulinario(
 @Composable
 private fun SeccionLecturaVoz(
     ttsState: EstadoLectura,
-    vozState: EstadoVoz,
+    vozState: VozUiState,
     onReproducir: () -> Unit,
     onContinuar: () -> Unit,
     onRepetir: () -> Unit,

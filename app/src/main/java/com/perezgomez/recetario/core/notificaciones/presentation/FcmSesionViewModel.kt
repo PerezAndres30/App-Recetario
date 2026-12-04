@@ -3,12 +3,14 @@ package com.perezgomez.recetario.core.notificaciones.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
-import com.perezgomez.recetario.core.network.ObservadorConectividad
-import com.perezgomez.recetario.core.notificaciones.domain.NotificadorSistema
+import com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase
+import com.perezgomez.recetario.core.hardware.tts.domain.usecase.ControlarLecturaRecetaUseCase
+import com.perezgomez.recetario.core.navigation.Rutas
+import com.perezgomez.recetario.core.notificaciones.domain.InicializarCanalesNotificacionUseCase
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.DestinoNotificacion
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
-import com.perezgomez.recetario.core.notificaciones.domain.fcm.NotificacionNavBus
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.GestionarDestinoNotificacionUseCase
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.NotificacionPushParser
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.ObservarEstadoFcmUseCase
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.ProcesarInvalidacionFcmPendienteUseCase
@@ -16,6 +18,7 @@ import com.perezgomez.recetario.core.notificaciones.domain.fcm.RegistrarDisposit
 import com.perezgomez.recetario.core.notificaciones.domain.fcm.TipoNotificacionPush
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
+import com.perezgomez.recetario.features.auth.domain.usecases.SesionActual
 import com.perezgomez.recetario.features.auth.domain.usecases.SincronizarPerfilUseCase
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -23,11 +26,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 /**
- * ViewModel de alcance de Activity para coordinar:
+ * ViewModel de alcance de Activity que consume exclusivamente casos de uso para coordinar:
+ * - Estado de sesión y resolución de navegación inicial/por rol (sin exponer `AuthRepository` a UI).
  * - Ejecución de invalidaciones FCM pendientes (tras cierre de sesión sin red o 401), incluso sin sesión activa.
  * - Sincronización inicial de perfil y registro de token FCM (`POST /devices`).
  * - Reintento automático de revocación pendiente o registro FCM al recuperar conectividad.
  * - Recepción y consumo de destinos deep-link al pulsar notificaciones push.
+ * - Liberación limpia de recursos TTS al cerrar definitivamente la Activity.
  */
 @HiltViewModel
 class FcmSesionViewModel @Inject constructor(
@@ -37,18 +42,19 @@ class FcmSesionViewModel @Inject constructor(
     private val sincronizarPerfilUseCase: SincronizarPerfilUseCase,
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
-    private val notificadorSistema: NotificadorSistema,
-    private val notificacionNavBus: NotificacionNavBus,
-    private val observadorConectividad: ObservadorConectividad,
+    private val inicializarCanalesNotificacionUseCase: InicializarCanalesNotificacionUseCase,
+    private val gestionarDestinoNotificacionUseCase: GestionarDestinoNotificacionUseCase,
+    private val observarConectividadUseCase: ObservarConectividadUseCase,
+    private val controlarLecturaRecetaUseCase: ControlarLecturaRecetaUseCase,
     observarEstadoFcmUseCase: ObservarEstadoFcmUseCase,
 ) : ViewModel() {
 
-    val destinoPendiente: StateFlow<DestinoNotificacion?> = notificacionNavBus.destinoPendiente
+    val destinoPendiente: StateFlow<DestinoNotificacion?> = gestionarDestinoNotificacionUseCase.destinoPendiente
     val estadoRegistroFcm: StateFlow<EstadoRegistroFcm> = observarEstadoFcmUseCase()
 
     init {
         viewModelScope.launch {
-            observadorConectividad.reconexion.collect {
+            observarConectividadUseCase.reconexion.collect {
                 // Primero revocamos cualquier token pendiente de una sesión cerrada offline (incluso como visitante).
                 procesarInvalidacionFcmPendienteUseCase()
                 if (obtenerSesionActualUseCase().autenticado) {
@@ -56,6 +62,30 @@ class FcmSesionViewModel @Inject constructor(
                 }
             }
         }
+    }
+
+    /** Devuelve la instantánea actual de sesión mediante el caso de uso de dominio. */
+    fun obtenerSesionActual(): SesionActual = obtenerSesionActualUseCase()
+
+    /** Resuelve la ruta inicial directa según sesión y rol sin redirecciones innecesarias. */
+    fun resolverDestinoInicial(): String {
+        val sesion = obtenerSesionActualUseCase()
+        return when {
+            !sesion.autenticado -> Rutas.BIENVENIDA
+            sesion.puedeGestionarRecetas -> Rutas.HOME
+            else -> Rutas.EXPLORAR
+        }
+    }
+
+    /** Resuelve la ruta posterior al login o registro según el rol devuelto por el servidor. */
+    fun resolverDestinoTrasAutenticacion(): String {
+        val sesion = obtenerSesionActualUseCase()
+        return if (sesion.puedeGestionarRecetas) Rutas.HOME else Rutas.EXPLORAR
+    }
+
+    /** Libera el sintetizador TTS cuando la Activity finaliza definitivamente. */
+    fun liberarRecursosTts() {
+        controlarLecturaRecetaUseCase.liberar()
     }
 
     /** Sincroniza invalidaciones pendientes, perfil y token FCM al abrir la app. */
@@ -89,7 +119,7 @@ class FcmSesionViewModel @Inject constructor(
 
     /** Llamado cuando el usuario concede `POST_NOTIFICATIONS` en Android 13+. */
     fun onPermisoNotificacionesConcedido() {
-        notificadorSistema.inicializarCanales()
+        inicializarCanalesNotificacionUseCase()
         if (obtenerSesionActualUseCase().autenticado) {
             viewModelScope.launch {
                 registrarDispositivoFcmUseCase(forzar = false)
@@ -108,11 +138,11 @@ class FcmSesionViewModel @Inject constructor(
         ) {
             return false
         }
-        return notificacionNavBus.publicarDesdeExtras(recetaId = recetaId, tipo = tipo)
+        return gestionarDestinoNotificacionUseCase.publicarDesdeExtras(recetaId = recetaId, tipo = tipo)
     }
 
     /** Marca como consumido un destino de notificación ya navegado. */
     fun consumirDestino(destino: DestinoNotificacion) {
-        notificacionNavBus.consumir(destino)
+        gestionarDestinoNotificacionUseCase.consumir(destino)
     }
 }

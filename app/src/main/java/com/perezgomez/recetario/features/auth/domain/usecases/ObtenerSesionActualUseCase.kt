@@ -11,6 +11,9 @@ data class SesionActual(
 ) {
     val claveActor: String
         get() = if (autenticado) "USER#${usuario?.id.orEmpty()}" else "ANON"
+
+    val puedeGestionarRecetas: Boolean
+        get() = autenticado && usuario?.rol?.puedeGestionarRecetas == true
 }
 
 /** Caso de uso de dominio para consultar la sesión actual sin acoplar ViewModels a [AuthRepository]. */
