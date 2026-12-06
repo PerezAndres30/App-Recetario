@@ -32,6 +32,9 @@ data class RecetaDto(
     val likesCount: Int = 0,
     val leDiLike: Boolean = false,
     val esFavorito: Boolean = false,
+    val autorId: String? = null,
+    val autorNombre: String? = null,
+    val siguiendoAutor: Boolean = false,
 )
 
 /**

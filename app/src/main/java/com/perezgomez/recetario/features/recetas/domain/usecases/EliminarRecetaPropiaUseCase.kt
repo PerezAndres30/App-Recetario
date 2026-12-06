@@ -17,6 +17,9 @@ class EliminarRecetaPropiaUseCase @Inject constructor(
         if (!authRepository.haySesion()) {
             return Result.failure(AppException("Debes iniciar sesión para eliminar recetas."))
         }
+        if (authRepository.usuarioActual()?.rol?.puedeGestionarRecetas != true) {
+            return Result.failure(AppException("Tu rol actual no permite eliminar recetas."))
+        }
         if (!esPropia) {
             return Result.failure(AppException("Solo puedes eliminar recetas creadas por ti."))
         }

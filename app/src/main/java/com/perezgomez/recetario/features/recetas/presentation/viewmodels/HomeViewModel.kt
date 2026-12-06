@@ -3,7 +3,8 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
-import com.perezgomez.recetario.core.network.ObservadorConectividad
+import com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
@@ -25,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -37,16 +39,19 @@ class HomeViewModel @Inject constructor(
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
-    private val observadorConectividad: ObservadorConectividad,
+    private val desasociarDispositivoFcmUseCase: DesasociarDispositivoFcmUseCase,
+    private val observarConectividadUseCase: ObservarConectividadUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
         obtenerSesionActualUseCase().let { sesion ->
+            val puedeGestionar = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true
             HomeUiState(
                 estaAutenticado = sesion.autenticado,
+                puedeGestionarRecetas = puedeGestionar,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
-                modo = if (sesion.autenticado) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
-                sinConexion = !observadorConectividad.estaConectado.value,
+                modo = if (puedeGestionar) ModoHome.MIS_RECETAS else ModoHome.EXPLORAR,
+                sinConexion = !observarConectividadUseCase.estaConectado.value,
             )
         },
     )
@@ -61,12 +66,12 @@ class HomeViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            observadorConectividad.estaConectado.collect { conectado ->
+            observarConectividadUseCase.estaConectado.collect { conectado ->
                 _uiState.update { it.copy(sinConexion = !conectado) }
             }
         }
         viewModelScope.launch {
-            observadorConectividad.reconexion.collect {
+            observarConectividadUseCase.reconexion.collect {
                 if (haSolicitadoCarga && !_uiState.value.actualizando) {
                     cargar()
                 }
@@ -77,34 +82,44 @@ class HomeViewModel @Inject constructor(
 
     fun configurarModo(modo: ModoHome) {
         val sesion = obtenerSesionActualUseCase()
+        val puedeGestionar = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true
+        val modoEfectivo = if (modo == ModoHome.MIS_RECETAS && !puedeGestionar) ModoHome.EXPLORAR else modo
         val claveSesion = sesion.claveActor
-        val cambioModoOSesion = modoObservado != modo || sesionObservada != claveSesion
+        val cambioModoOSesion = modoObservado != modoEfectivo || sesionObservada != claveSesion
         if (cambioModoOSesion) {
             sincronizacionCompletada = false
         }
         _uiState.update {
             it.copy(
-                modo = modo,
+                modo = modoEfectivo,
                 estaAutenticado = sesion.autenticado,
+                puedeGestionarRecetas = puedeGestionar,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
             )
         }
-        asegurarObservacionCache(modo, claveSesion)
+        asegurarObservacionCache(modoEfectivo, claveSesion)
     }
 
     /** Se llama al entrar/volver a primer plano, al pulsar Actualizar/Reintentar o al recuperar conexión. */
     fun cargar() {
         haSolicitadoCarga = true
         val sesion = obtenerSesionActualUseCase()
-        val modoActual = _uiState.value.modo
+        val puedeGestionar = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true
+        val modoActual = if (_uiState.value.modo == ModoHome.MIS_RECETAS && !puedeGestionar) {
+            ModoHome.EXPLORAR
+        } else {
+            _uiState.value.modo
+        }
         asegurarObservacionCache(modoActual, sesion.claveActor)
 
         val yaHayDatos = _uiState.value.lista is ListaUi.Contenido
         _uiState.update {
             it.copy(
+                modo = modoActual,
                 lista = if (yaHayDatos) it.lista else ListaUi.Cargando,
                 actualizando = true,
                 estaAutenticado = sesion.autenticado,
+                puedeGestionarRecetas = puedeGestionar,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
                 sesionExpirada = false,
             )
@@ -284,28 +299,45 @@ class HomeViewModel @Inject constructor(
 
     fun onMensajeMostrado() = _uiState.update { it.copy(mensaje = null) }
 
+    private var cerrandoSesion: Boolean = false
+
     fun onCerrarSesion() {
+        if (cerrandoSesion) return
+        cerrandoSesion = true
         syncJob?.cancel()
         observacionJob?.cancel()
         modoObservado = null
         sesionObservada = null
         sincronizacionCompletada = false
-        cerrarSesionUseCase()
-        _uiState.update { estado ->
-            val listaPublicaLimpia = when {
-                estado.modo == ModoHome.MIS_RECETAS -> ListaUi.Vacia
-                estado.lista is ListaUi.Contenido -> ListaUi.Contenido(
-                    estado.lista.recetas.map { it.copy(esPropia = false, esFavorito = false) },
-                )
-                else -> estado.lista
+
+        viewModelScope.launch {
+            // Desasocia el dispositivo con `DELETE /devices` mientras el JWT sigue activo.
+            // Si excede el tiempo de espera, marcamos invalidación pendiente para revocar el token sin retener el JWT.
+            val desasociacionCompletada = withTimeoutOrNull(TIMEOUT_DESASOCIAR_FCM_MS) {
+                desasociarDispositivoFcmUseCase()
             }
-            estado.copy(
-                sesionCerrada = true,
-                estaAutenticado = false,
-                nombreUsuario = "",
-                modo = ModoHome.EXPLORAR,
-                lista = listaPublicaLimpia,
-            )
+            if (desasociacionCompletada == null) {
+                desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
+            }
+            cerrarSesionUseCase()
+            cerrandoSesion = false
+            _uiState.update { estado ->
+                val listaPublicaLimpia = when {
+                    estado.modo == ModoHome.MIS_RECETAS -> ListaUi.Vacia
+                    estado.lista is ListaUi.Contenido -> ListaUi.Contenido(
+                        estado.lista.recetas.map { it.copy(esPropia = false, esFavorito = false) },
+                    )
+                    else -> estado.lista
+                }
+                estado.copy(
+                    sesionCerrada = true,
+                    estaAutenticado = false,
+                    puedeGestionarRecetas = false,
+                    nombreUsuario = "",
+                    modo = ModoHome.EXPLORAR,
+                    lista = listaPublicaLimpia,
+                )
+            }
         }
     }
 
@@ -363,7 +395,9 @@ class HomeViewModel @Inject constructor(
         observacionJob?.cancel()
         modoObservado = null
         sesionObservada = null
+        desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
         cerrarSesionUseCase()
+        viewModelScope.launch { desasociarDispositivoFcmUseCase.porSesionExpirada() }
         _uiState.update { estado ->
             val listaSinPrivados = when {
                 estado.modo == ModoHome.MIS_RECETAS -> ListaUi.Vacia
@@ -374,6 +408,7 @@ class HomeViewModel @Inject constructor(
             }
             estado.copy(
                 estaAutenticado = false,
+                puedeGestionarRecetas = false,
                 nombreUsuario = "",
                 actualizando = false,
                 lista = listaSinPrivados,
@@ -395,5 +430,9 @@ class HomeViewModel @Inject constructor(
         return ListaUi.Contenido(
             contenido.recetas.map { if (it.id == recetaId) transformar(it) else it },
         )
+    }
+
+    private companion object {
+        const val TIMEOUT_DESASOCIAR_FCM_MS = 3_000L
     }
 }

@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.perezgomez.recetario.di.FakeAndroidAuthRepository
 import com.perezgomez.recetario.di.FakeAndroidFollowRepository
 import com.perezgomez.recetario.di.FakeAndroidRecetaRepository
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -20,6 +21,7 @@ import java.io.File
 import java.io.FileOutputStream
 import javax.inject.Inject
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -105,11 +107,12 @@ class FollowInstrumentedTest {
         composeRule.onNodeWithText("Seguir").assertIsDisplayed()
         guardarCaptura("u4_follow_01_detalle_seguir.png")
 
-        // 2) Pulsar "Seguir" -> cambia reactivamente a "Siguiendo" sin presentarlo como confirmado por servidor
+        // 2) Pulsar "Seguir" -> cambia reactivamente a "Siguiendo" con confirmación real (sin sufijo simulado)
         composeRule.onNodeWithText("Seguir").performClick()
         esperarTexto("Siguiendo")
         composeRule.onNodeWithText("Siguiendo").assertIsDisplayed()
-        guardarCaptura("u4_follow_02_detalle_siguiendo.png")
+        composeRule.onNodeWithText("Siguiendo a Chef Sofía").assertIsDisplayed()
+        guardarCaptura("u4_follow_real_01_siguiendo.png")
 
         // 3) Pulsar "Siguiendo" -> vuelve a "Seguir"
         composeRule.onNodeWithText("Siguiendo").performClick()
@@ -127,8 +130,8 @@ class FollowInstrumentedTest {
     }
 
     @Test
-    fun test02_visitanteRestringido_yManejoDeErrorEnCocinero() {
-        // 1) Visitante: ve al autor pero el botón Seguir está restringido
+    fun test02_visitanteSinBotonNiPeticiones_exploradorSigueYErrorEnCocinero() {
+        // 1) Visitante sin registro: botón Seguir oculto, 0 peticiones de seguimiento y mantiene Likes/TTS
         authRepository.establecerSesion(null)
         iniciarActividad()
 
@@ -140,11 +143,31 @@ class FollowInstrumentedTest {
         esperarTexto("Chef Sofía")
         composeRule.onNodeWithText("Seguir").assertDoesNotExist()
         composeRule.onNodeWithText("Siguiendo").assertDoesNotExist()
+        composeRule.onNodeWithText("0 me gusta").assertIsDisplayed()
+        assertEquals(0, followRepository.llamadasRefrescar)
+        assertEquals(0, followRepository.llamadasSeguir)
+        assertEquals(0, followRepository.llamadasDejarDeSeguir)
         guardarCaptura("u4_follow_04_visitante_restringido.png")
 
-        // 2) Cocinero autenticado con error al seguir: muestra error y mantiene estado "Seguir"
+        // 2) Explorador autenticado: SÍ puede seguir y dejar de seguir cocineros
         scenario?.close()
         scenario = null
+        authRepository.establecerSesion(
+            Usuario("user-exp", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
+        iniciarActividad()
+
+        esperarTexto("Mole Poblano Comunitario")
+        composeRule.onNodeWithText("Mole Poblano Comunitario").performClick()
+        esperarTexto("Seguir")
+        composeRule.onNodeWithText("Seguir").performClick()
+        esperarTexto("Siguiendo")
+        composeRule.onNodeWithText("Siguiendo").assertIsDisplayed()
+
+        // 3) Cocinero autenticado con error al seguir: muestra error y mantiene estado "Seguir"
+        scenario?.close()
+        scenario = null
+        followRepository.reiniciar()
         followRepository.simularError = true
         authRepository.establecerSesion(Usuario("user-1", "Chef Carlos", "carlos@test.com"))
         iniciarActividad()

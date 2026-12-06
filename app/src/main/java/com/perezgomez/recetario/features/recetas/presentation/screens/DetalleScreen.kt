@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings
+import java.util.Locale
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -78,7 +79,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.perezgomez.recetario.core.hardware.voz.domain.EstadoVoz
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -356,7 +356,7 @@ fun DetalleContent(
 private fun DetalleCuerpo(
     receta: Receta,
     ttsState: EstadoLectura,
-    vozState: EstadoVoz,
+    vozState: VozUiState,
     temporizadorState: TemporizadorUiState,
     followState: FollowUiState,
     estaAutenticado: Boolean,
@@ -672,7 +672,7 @@ private fun ChipDatoCulinario(
 @Composable
 private fun SeccionLecturaVoz(
     ttsState: EstadoLectura,
-    vozState: EstadoVoz,
+    vozState: VozUiState,
     onReproducir: () -> Unit,
     onContinuar: () -> Unit,
     onRepetir: () -> Unit,
@@ -941,7 +941,7 @@ private fun SeccionTemporizadorCocina(
 ) {
     val minutos = temporizadorState.segundosRestantes / 60
     val segundos = temporizadorState.segundosRestantes % 60
-    val tiempoFormateado = String.format("%02d:%02d", minutos, segundos)
+    val tiempoFormateado = String.format(Locale.ROOT, "%02d:%02d", minutos, segundos)
 
     Surface(
         shape = RoundedCornerShape(20.dp),

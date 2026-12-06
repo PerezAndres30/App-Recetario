@@ -17,11 +17,17 @@ class RecomendarRecetaUseCase @Inject constructor(
 ) {
     /** Devuelve true si se mandó una recomendación. */
     suspend operator fun invoke(): Result<Boolean> {
+        if (!authRepository.haySesion()) return Result.success(false)
         val usuario = authRepository.usuarioActual() ?: return Result.success(false)
 
         val catalogo = recetaRepository.listar(soloMias = false).getOrElse { return Result.failure(it) }
         // Si fallan los favoritos, se sigue con lo que ya trae el catálogo (esFavorito / leDiLike).
         val favoritos = recetaRepository.listarFavoritos().getOrDefault(emptyList())
+
+        // Evita emitir notificaciones si la sesión cerró o cambió mientras corría el Worker.
+        if (!authRepository.haySesion() || authRepository.usuarioActual()?.id != usuario.id) {
+            return Result.success(false)
+        }
 
         val gustos = (favoritos + catalogo.filter { it.esFavorito || it.leDiLike }).distinctBy { it.id }
         if (gustos.isEmpty()) return Result.success(false)

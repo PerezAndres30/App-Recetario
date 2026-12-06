@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.features.contacto.domain.usecases
 
-import com.perezgomez.recetario.features.contacto.data.repositories.PendingRemoteContactoRepository
+import com.perezgomez.recetario.core.domain.error.AppException
+import com.perezgomez.recetario.features.contacto.data.repositories.RemoteContactoRepository
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalContactoDirecto
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalesContacto
@@ -76,8 +77,11 @@ class ContactoUseCasesTest {
     }
 
     @Test
-    fun enviarMensaje_conPendingRemoteRepository_noSimulaExitoEnProduccion() = runTest {
-        val useCase = EnviarMensajeContactoUseCase(validador, PendingRemoteContactoRepository())
+    fun enviarMensaje_cuandoServidorNoDisponible_propagaFalloSinSimularExito() = runTest {
+        val repoFallo = FakeContactoRepository(
+            resultadoEnvio = Result.failure(AppException("Servicio de contacto pendiente de despliegue.")),
+        )
+        val useCase = EnviarMensajeContactoUseCase(validador, repoFallo)
 
         val resultado = useCase(
             SolicitudContacto(
@@ -125,7 +129,9 @@ class ContactoUseCasesTest {
 
     @Test
     fun prepararAccionDirecta_sinDatosOficiales_fallaSinInventarDestinos() {
-        val useCase = PrepararAccionContactoDirectoUseCase(PendingRemoteContactoRepository())
+        val useCase = PrepararAccionContactoDirectoUseCase(
+            FakeContactoRepository(canales = CanalesContacto(null, null, null)),
+        )
 
         assertTrue(useCase(CanalContactoDirecto.CORREO).isFailure)
         assertTrue(useCase(CanalContactoDirecto.TELEFONO).isFailure)
@@ -134,27 +140,21 @@ class ContactoUseCasesTest {
 
     @Test
     fun prepararAccionDirecta_conCanalesConfigurados_construyeAccionesParaLosTresCanales() {
-        val repo = FakeContactoRepository(
-            canales = CanalesContacto(
-                correoSoporte = "contacto@ejemplo.org",
-                telefonoSoporte = "+52 961 000 0000",
-                whatsappSoporte = "+52 961 000 0000",
-            ),
-        )
+        val repo = FakeContactoRepository(canales = RemoteContactoRepository.CANALES_OFICIALES)
         val useCase = PrepararAccionContactoDirectoUseCase(repo)
 
         val correo = useCase(CanalContactoDirecto.CORREO, "Ayuda", "Detalle").getOrThrow()
         assertEquals(
-            AccionIntentContacto.Correo("contacto@ejemplo.org", "Ayuda", "Detalle"),
+            AccionIntentContacto.Correo("alexperez071130@gmail.com", "Ayuda", "Detalle"),
             correo,
         )
 
         val telefono = useCase(CanalContactoDirecto.TELEFONO).getOrThrow()
-        assertEquals(AccionIntentContacto.Telefono("+52 961 000 0000"), telefono)
+        assertEquals(AccionIntentContacto.Telefono("+529625996018"), telefono)
 
         val whatsapp = useCase(CanalContactoDirecto.WHATSAPP, "Duda", "Hola").getOrThrow()
         assertEquals(
-            AccionIntentContacto.WhatsApp("529610000000", "Duda: Hola"),
+            AccionIntentContacto.WhatsApp("529681176457", "Duda: Hola"),
             whatsapp,
         )
     }

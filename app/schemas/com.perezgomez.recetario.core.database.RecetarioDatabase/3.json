@@ -1,0 +1,304 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "4d85e748a6250fd9c565092c9fd4fd72",
+    "entities": [
+      {
+        "tableName": "recetas",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `titulo` TEXT NOT NULL, `descripcion` TEXT NOT NULL, `categoria` TEXT NOT NULL, `tiempoMinutos` INTEGER NOT NULL, `porciones` INTEGER NOT NULL, `ingredientes` TEXT NOT NULL, `pasos` TEXT NOT NULL, `creadaEn` TEXT NOT NULL, `actualizadaEn` TEXT NOT NULL, `imagenUrl` TEXT, `imagenPublicId` TEXT, `likesCount` INTEGER NOT NULL, `enCatalogoPublico` INTEGER NOT NULL, `actualizadoLocalEn` INTEGER NOT NULL, `autorId` TEXT, `autorNombre` TEXT, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "titulo",
+            "columnName": "titulo",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "descripcion",
+            "columnName": "descripcion",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "categoria",
+            "columnName": "categoria",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tiempoMinutos",
+            "columnName": "tiempoMinutos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "porciones",
+            "columnName": "porciones",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ingredientes",
+            "columnName": "ingredientes",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pasos",
+            "columnName": "pasos",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "creadaEn",
+            "columnName": "creadaEn",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actualizadaEn",
+            "columnName": "actualizadaEn",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imagenUrl",
+            "columnName": "imagenUrl",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "imagenPublicId",
+            "columnName": "imagenPublicId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "likesCount",
+            "columnName": "likesCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enCatalogoPublico",
+            "columnName": "enCatalogoPublico",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "actualizadoLocalEn",
+            "columnName": "actualizadoLocalEn",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autorId",
+            "columnName": "autorId",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "autorNombre",
+            "columnName": "autorNombre",
+            "affinity": "TEXT",
+            "notNull": false
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "receta_estado_usuario",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`actorKey` TEXT NOT NULL, `recetaId` TEXT NOT NULL, `esPropia` INTEGER NOT NULL, `esFavorito` INTEGER NOT NULL, `leDiLike` INTEGER NOT NULL, `favorita` INTEGER NOT NULL, `enMisRecetas` INTEGER NOT NULL, `enFavoritos` INTEGER NOT NULL, `siguiendoAutor` INTEGER NOT NULL, PRIMARY KEY(`actorKey`, `recetaId`), FOREIGN KEY(`recetaId`) REFERENCES `recetas`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "actorKey",
+            "columnName": "actorKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "recetaId",
+            "columnName": "recetaId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "esPropia",
+            "columnName": "esPropia",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "esFavorito",
+            "columnName": "esFavorito",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "leDiLike",
+            "columnName": "leDiLike",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "favorita",
+            "columnName": "favorita",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enMisRecetas",
+            "columnName": "enMisRecetas",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "enFavoritos",
+            "columnName": "enFavoritos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "siguiendoAutor",
+            "columnName": "siguiendoAutor",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "actorKey",
+            "recetaId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_receta_estado_usuario_recetaId",
+            "unique": false,
+            "columnNames": [
+              "recetaId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_receta_estado_usuario_recetaId` ON `${TABLE_NAME}` (`recetaId`)"
+          },
+          {
+            "name": "index_receta_estado_usuario_actorKey_esPropia_enMisRecetas",
+            "unique": false,
+            "columnNames": [
+              "actorKey",
+              "esPropia",
+              "enMisRecetas"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_receta_estado_usuario_actorKey_esPropia_enMisRecetas` ON `${TABLE_NAME}` (`actorKey`, `esPropia`, `enMisRecetas`)"
+          },
+          {
+            "name": "index_receta_estado_usuario_actorKey_esFavorito_enFavoritos",
+            "unique": false,
+            "columnNames": [
+              "actorKey",
+              "esFavorito",
+              "enFavoritos"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_receta_estado_usuario_actorKey_esFavorito_enFavoritos` ON `${TABLE_NAME}` (`actorKey`, `esFavorito`, `enFavoritos`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "recetas",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "recetaId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "seguimientos_usuario",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`actorKey` TEXT NOT NULL, `autorId` TEXT NOT NULL, `autorNombre` TEXT, `siguiendoDesde` TEXT NOT NULL, `seguidores` INTEGER, `actualizadoLocalEn` INTEGER NOT NULL, PRIMARY KEY(`actorKey`, `autorId`))",
+        "fields": [
+          {
+            "fieldPath": "actorKey",
+            "columnName": "actorKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autorId",
+            "columnName": "autorId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autorNombre",
+            "columnName": "autorNombre",
+            "affinity": "TEXT",
+            "notNull": false
+          },
+          {
+            "fieldPath": "siguiendoDesde",
+            "columnName": "siguiendoDesde",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "seguidores",
+            "columnName": "seguidores",
+            "affinity": "INTEGER",
+            "notNull": false
+          },
+          {
+            "fieldPath": "actualizadoLocalEn",
+            "columnName": "actualizadoLocalEn",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "actorKey",
+            "autorId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_seguimientos_usuario_actorKey",
+            "unique": false,
+            "columnNames": [
+              "actorKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_seguimientos_usuario_actorKey` ON `${TABLE_NAME}` (`actorKey`)"
+          }
+        ],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '4d85e748a6250fd9c565092c9fd4fd72')"
+    ]
+  }
+}

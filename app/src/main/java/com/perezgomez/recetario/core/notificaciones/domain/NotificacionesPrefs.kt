@@ -8,4 +8,7 @@ interface NotificacionesPrefs {
 
     fun recomendadas(userId: String): Set<String>
     fun guardarRecomendadas(userId: String, ids: Set<String>)
+
+    fun yaNotificadoPushReciente(clave: String, ventanaMs: Long, ahoraMs: Long): Boolean
+    fun registrarPushReciente(clave: String, ahoraMs: Long)
 }

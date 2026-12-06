@@ -43,6 +43,9 @@
     <application
         android:name=".RecetarioApp"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@drawable/ic_launcher_recetario"
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Recetario">
@@ -57,9 +60,26 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <!-- Canal e ícono por defecto para notificaciones push FCM recibidas en segundo plano. -->
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="nuevas_recetas" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_notificacion" />
+
+        <service
+            android:name=".core.notificaciones.data.fcm.RecetarioFirebaseMessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

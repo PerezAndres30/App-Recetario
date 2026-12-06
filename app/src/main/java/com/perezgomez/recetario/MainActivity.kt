@@ -1,29 +1,35 @@
 package com.perezgomez.recetario
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.content.ContextCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
 import com.perezgomez.recetario.core.navigation.AppNavHost
-import com.perezgomez.recetario.core.navigation.Rutas
-import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
-import com.perezgomez.recetario.features.recetas.domain.tts.RecetaTtsService
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.NotificacionPushParser
+import com.perezgomez.recetario.core.notificaciones.presentation.FcmSesionViewModel
 import com.perezgomez.recetario.ui.theme.RecetarioTheme
 import dagger.hilt.android.AndroidEntryPoint
-import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    // Android 13+ exige permiso para notificar. Si el usuario lo niega, simplemente no se muestran avisos.
+    private val fcmSesionViewModel: FcmSesionViewModel by viewModels()
+
+    // Android 13+ exige permiso para notificar. Si el usuario lo concede, aseguramos canales y sincronizamos FCM.
     private val permisoNotificaciones =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { concedido ->
+            if (concedido) {
+                fcmSesionViewModel.onPermisoNotificacionesConcedido()
+            }
+        }
 
     private fun pedirPermisoNotificaciones(savedInstanceState: Bundle?) {
         if (savedInstanceState != null || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
@@ -31,12 +37,6 @@ class MainActivity : ComponentActivity() {
             PackageManager.PERMISSION_GRANTED
         if (!concedido) permisoNotificaciones.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-
-    @Inject
-    lateinit var authRepository: AuthRepository
-
-    @Inject
-    lateinit var recetaTtsService: RecetaTtsService
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,24 +51,42 @@ class MainActivity : ComponentActivity() {
             ),
         )
         pedirPermisoNotificaciones(savedInstanceState)
+        if (savedInstanceState == null) {
+            procesarIntentNotificacion(intent)
+        }
 
-        // Si hay sesión guardada se abre Home ("Mis recetas") directamente.
-        // Si no hay sesión, se muestra la pantalla de bienvenida (Figma Frame 18).
-        val inicio = if (authRepository.haySesion()) Rutas.HOME else Rutas.BIENVENIDA
+        // Navegación inicial resuelta mediante ViewModel + ObtenerSesionActualUseCase (sin acceso a repositorios).
+        val inicio = fcmSesionViewModel.resolverDestinoInicial()
 
         setContent {
             RecetarioTheme {
                 AppNavHost(
                     startDestination = inicio,
-                    authRepository = authRepository,
+                    fcmSesionViewModel = fcmSesionViewModel,
                 )
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        procesarIntentNotificacion(intent)
+    }
+
+    private fun procesarIntentNotificacion(intent: Intent?) {
+        val extras = intent?.extras ?: return
+        val recetaId = extras.getString(NotificacionPushParser.CLAVE_RECETA_ID)
+        val tipo = extras.getString(NotificacionPushParser.CLAVE_TIPO)
+        if (fcmSesionViewModel.procesarExtrasNotificacion(recetaId = recetaId, tipo = tipo)) {
+            intent.removeExtra(NotificacionPushParser.CLAVE_RECETA_ID)
+            intent.removeExtra(NotificacionPushParser.CLAVE_TIPO)
+        }
+    }
+
     override fun onDestroy() {
         if (isFinishing) {
-            recetaTtsService.liberar()
+            fcmSesionViewModel.liberarRecursosTts()
         }
         super.onDestroy()
     }

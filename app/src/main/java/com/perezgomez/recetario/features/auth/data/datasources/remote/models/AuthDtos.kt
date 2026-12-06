@@ -7,6 +7,7 @@ data class RegistroRequestDto(
     val nombre: String,
     val correo: String,
     val password: String,
+    val rol: String = "COCINERO",
 )
 
 @Serializable
@@ -18,9 +19,9 @@ data class LoginRequestDto(
 @Serializable
 data class UsuarioDto(
     val id: String,
-    val nombre: String = "",
-    val correo: String = "",
-    val rol: String = "COCINERO",
+    val nombre: String? = null,
+    val correo: String? = null,
+    val rol: String? = null,
 )
 
 @Serializable

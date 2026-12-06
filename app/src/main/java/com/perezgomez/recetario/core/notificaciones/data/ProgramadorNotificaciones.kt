@@ -6,6 +6,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.perezgomez.recetario.core.notificaciones.domain.ProgramadorNotificacionesPeriodicas
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -18,8 +19,8 @@ import javax.inject.Singleton
 @Singleton
 class ProgramadorNotificaciones @Inject constructor(
     @ApplicationContext private val context: Context,
-) {
-    fun programar() {
+) : ProgramadorNotificacionesPeriodicas {
+    override fun programar() {
         val conRed = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
         val manager = WorkManager.getInstance(context)
 

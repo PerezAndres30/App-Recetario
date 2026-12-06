@@ -13,5 +13,6 @@ data class ContactoRequestDto(
 @Serializable
 data class ContactoResponseDto(
     val ok: Boolean = true,
+    val id: String? = null,
     val mensaje: String? = null,
 )

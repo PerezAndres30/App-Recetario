@@ -49,6 +49,7 @@ class FormViewModelTest {
     private fun crearViewModel(
         auth: FakeAuthRepository = authRepository,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        fcm: com.perezgomez.recetario.util.FakeDispositivoFcmRepository = com.perezgomez.recetario.util.FakeDispositivoFcmRepository(),
     ) = FormViewModel(
         obtenerRecetaUseCase = ObtenerRecetaUseCase(recetaRepository),
         crearRecetaUseCase = CrearRecetaUseCase(recetaRepository),
@@ -56,6 +57,11 @@ class FormViewModelTest {
         subirImagenRecetaUseCase = SubirImagenRecetaUseCase(imagenRepository),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
         cerrarSesionUseCase = CerrarSesionUseCase(auth),
+        desasociarDispositivoFcmUseCase = com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase(
+            fcm,
+            auth,
+            com.perezgomez.recetario.util.FakeNotificadorSistema(),
+        ),
         prepararImagenRecetaUseCase = PrepararImagenRecetaUseCase(procesadorImagen),
         descartarImagenTemporalUseCase = DescartarImagenTemporalUseCase(procesadorImagen),
         prepararCapturaFotoUseCase = PrepararCapturaFotoUseCase(almacenTemporalFotos),
@@ -457,5 +463,46 @@ class FormViewModelTest {
         assertFalse(vm.uiState.value.sesionExpirada)
         assertTrue(authRepository.haySesion())
         assertEquals("No tienes permisos para realizar esta acción.", vm.uiState.value.error)
+    }
+
+    @Test
+    fun onGuardar401_revocaTokenFcmAlExpirarSesion() = runTest {
+        val fcm = com.perezgomez.recetario.util.FakeDispositivoFcmRepository()
+        recetaRepository.simularUnauthorized = true
+        val vm = crearViewModel(fcm = fcm)
+        vm.onTituloChange("Sopa de Lima")
+        vm.onCategoriaChange("comida")
+        vm.onTiempoChange("30")
+        vm.onPorcionesChange("4")
+        vm.onIngredienteChange(0, IngredienteForm("Lima", "2", "pza"))
+        vm.onPasoChange(0, "Hervir")
+
+        vm.onGuardar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.sesionExpirada)
+        assertFalse(authRepository.haySesion())
+        assertEquals(1, fcm.llamadasMarcarPendiente)
+        assertEquals(1, fcm.llamadasInvalidarPorExpiracion)
+    }
+
+    @Test
+    fun modoEdicion_errorAlCargar_exponeErrorCargaInicialYReintentoRecuperaDatos() = runTest {
+        recetaRepository.recetas.add(recetaExistente)
+        recetaRepository.deberiaFallar = true
+
+        val vm = crearViewModel(savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to "receta-42")))
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.cargando)
+        assertNotNull(vm.uiState.value.errorCargaInicial)
+
+        // Al reintentar cuando se recupera la red, limpia errorCargaInicial y precarga los campos
+        recetaRepository.deberiaFallar = false
+        vm.cargarReceta()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(null, vm.uiState.value.errorCargaInicial)
+        assertEquals("Tacos al Pastor", vm.uiState.value.titulo)
     }
 }

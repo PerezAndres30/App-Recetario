@@ -53,6 +53,7 @@ fun Receta.toEstadoUsuarioEntity(
     favorita = favorita,
     enMisRecetas = enMisRecetas,
     enFavoritos = enFavoritos,
+    siguiendoAutor = siguiendoAutor,
 )
 
 fun RecetaConEstadoRow.toDomain(): Receta = Receta(
@@ -75,6 +76,7 @@ fun RecetaConEstadoRow.toDomain(): Receta = Receta(
     esFavorito = esFavorito ?: false,
     autorId = receta.autorId,
     autorNombre = receta.autorNombre,
+    siguiendoAutor = siguiendoAutor ?: false,
 )
 
 fun List<RecetaConEstadoRow>.toDomainList(): List<Receta> = map { it.toDomain() }

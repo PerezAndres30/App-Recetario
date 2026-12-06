@@ -5,12 +5,24 @@ import com.perezgomez.recetario.core.domain.error.AppException
 import com.perezgomez.recetario.core.network.ObservadorConectividad
 import com.perezgomez.recetario.core.network.TokenProvider
 import com.perezgomez.recetario.core.network.VisitorTokenProvider
+import com.perezgomez.recetario.core.notificaciones.di.FcmModule
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DispositivoFcmRepository
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenProvider
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenStorage
 import com.perezgomez.recetario.features.auth.di.AuthRepositoryModule
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.contacto.data.repositories.RemoteContactoRepository
+import com.perezgomez.recetario.features.contacto.di.ContactoModule
+import com.perezgomez.recetario.features.contacto.domain.entities.CanalesContacto
+import com.perezgomez.recetario.features.contacto.domain.entities.SolicitudContacto
+import com.perezgomez.recetario.features.contacto.domain.repositories.ContactoRepository
 import com.perezgomez.recetario.features.follow.di.FollowModule
+import com.perezgomez.recetario.features.follow.domain.entities.CocineroSeguido
 import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
 import com.perezgomez.recetario.features.follow.domain.repositories.FollowRepository
 import com.perezgomez.recetario.features.recetas.di.RecetasRepositoryModule
@@ -88,6 +100,8 @@ class FakeAndroidAuthRepository @Inject constructor(
     private val session: InMemorySessionStorage,
 ) : AuthRepository {
 
+    var ultimoRolRegistrado: RolUsuario? = null
+
     fun establecerSesion(usuario: Usuario?) {
         if (usuario == null) {
             session.limpiar()
@@ -96,8 +110,14 @@ class FakeAndroidAuthRepository @Inject constructor(
         }
     }
 
-    override suspend fun registrar(nombre: String, correo: String, password: String): Result<Usuario> {
-        val nuevo = Usuario(id = "user-reg-1", nombre = nombre, correo = correo)
+    override suspend fun registrar(
+        nombre: String,
+        correo: String,
+        password: String,
+        rol: RolUsuario,
+    ): Result<Usuario> {
+        ultimoRolRegistrado = rol
+        val nuevo = Usuario(id = "user-reg-1", nombre = nombre, correo = correo, rol = rol)
         session.guardarSesion("token-test-reg", nuevo)
         return Result.success(nuevo)
     }
@@ -363,10 +383,16 @@ class FakeAndroidFollowRepository @Inject constructor(
     private val seguidosPorUsuario = MutableStateFlow<Map<String, Set<String>>>(emptyMap())
     var simularError: Boolean = false
     var mensajeError: String = "No se pudo actualizar el seguimiento en este momento."
+    var llamadasRefrescar: Int = 0
+    var llamadasSeguir: Int = 0
+    var llamadasDejarDeSeguir: Int = 0
 
     fun reiniciar() {
         seguidosPorUsuario.value = emptyMap()
         simularError = false
+        llamadasRefrescar = 0
+        llamadasSeguir = 0
+        llamadasDejarDeSeguir = 0
     }
 
     override fun observarEstadoSeguimiento(cocineroId: String): Flow<EstadoSeguimiento> {
@@ -376,14 +402,49 @@ class FakeAndroidFollowRepository @Inject constructor(
             EstadoSeguimiento(
                 cocineroId = cocineroId,
                 siguiendo = mapa[userId]?.contains(cocineroId) == true,
-                esSimulado = true,
+                esSimulado = false,
             )
         }
     }
 
-    override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> = actualizar(cocineroId, true)
+    override fun observarSeguidos(): Flow<List<CocineroSeguido>> {
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return flowOf(emptyList())
+        return seguidosPorUsuario.map { mapa ->
+            mapa[userId].orEmpty().map { CocineroSeguido(autorId = it) }
+        }
+    }
 
-    override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> = actualizar(cocineroId, false)
+    override suspend fun refrescarEstadoSeguimiento(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasRefrescar++
+        if (simularError) return Result.failure(AppException(mensajeError))
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return Result.failure(AppException("Inicia sesión para seguir a otros cocineros."))
+        return Result.success(
+            EstadoSeguimiento(
+                cocineroId = cocineroId,
+                siguiendo = seguidosPorUsuario.value[userId]?.contains(cocineroId) == true,
+                esSimulado = false,
+            ),
+        )
+    }
+
+    override suspend fun sincronizarSeguidos(): Result<List<CocineroSeguido>> {
+        if (simularError) return Result.failure(AppException(mensajeError))
+        val userId = session.usuario()?.id?.takeIf { !session.token().isNullOrBlank() }
+            ?: return Result.failure(AppException("Inicia sesión para seguir a otros cocineros."))
+        return Result.success(seguidosPorUsuario.value[userId].orEmpty().map { CocineroSeguido(autorId = it) })
+    }
+
+    override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasSeguir++
+        return actualizar(cocineroId, true)
+    }
+
+    override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasDejarDeSeguir++
+        return actualizar(cocineroId, false)
+    }
 
     private fun actualizar(cocineroId: String, seguir: Boolean): Result<EstadoSeguimiento> {
         if (simularError) return Result.failure(AppException(mensajeError))
@@ -394,16 +455,176 @@ class FakeAndroidFollowRepository @Inject constructor(
             val actuales = mapa[userId].orEmpty()
             mapa + (userId to if (seguir) actuales + cocineroId else actuales - cocineroId)
         }
-        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = seguir, esSimulado = true))
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = seguir, esSimulado = false))
+    }
+}
+
+@Singleton
+class FakeAndroidContactoRepository @Inject constructor() : ContactoRepository {
+    val solicitudesEnviadas = mutableListOf<SolicitudContacto>()
+    var simularError: Boolean = false
+    var mensajeError: String = "No se encontró el endpoint de contacto en el servidor."
+
+    fun reiniciar() {
+        solicitudesEnviadas.clear()
+        simularError = false
+    }
+
+    override fun obtenerCanalesContacto(): CanalesContacto = RemoteContactoRepository.CANALES_OFICIALES
+
+    override suspend fun enviarMensaje(solicitud: SolicitudContacto): Result<Unit> {
+        if (simularError) return Result.failure(AppException(mensajeError))
+        solicitudesEnviadas.add(solicitud)
+        return Result.success(Unit)
+    }
+}
+
+@Singleton
+class FakeAndroidFcmTokenProvider @Inject constructor() : FcmTokenProvider {
+    var token: String = "fcm-token-emulador-1234567890"
+    var llamadasEliminar: Int = 0
+    override suspend fun obtenerTokenActual(): Result<String> = Result.success(token)
+    override suspend fun eliminarTokenLocal(): Result<Unit> {
+        llamadasEliminar++
+        return Result.success(Unit)
+    }
+}
+
+@Singleton
+class FakeAndroidFcmTokenStorage @Inject constructor() : FcmTokenStorage {
+    var registrado: String? = null
+    var usuario: String? = null
+    var ultimoConocido: String? = null
+    var pendienteInvalidacion: Boolean = false
+
+    fun reiniciar() {
+        registrado = null
+        usuario = null
+        ultimoConocido = null
+        pendienteInvalidacion = false
+    }
+
+    override fun tokenRegistrado(): String? = registrado
+    override fun usuarioAsociado(): String? = usuario
+    override fun ultimoTokenConocido(): String? = ultimoConocido
+    override fun invalidacionPendiente(): Boolean = pendienteInvalidacion
+    override fun guardarUltimoTokenConocido(token: String) { ultimoConocido = token }
+    override fun limpiarUltimoTokenConocido() { ultimoConocido = null }
+    override fun marcarRegistrado(userId: String, token: String) {
+        usuario = userId
+        registrado = token
+        ultimoConocido = token
+        pendienteInvalidacion = false
+    }
+    override fun marcarInvalidacionPendiente(pendiente: Boolean) {
+        pendienteInvalidacion = pendiente
+    }
+    override fun limpiarRegistro() {
+        usuario = null
+        registrado = null
+    }
+}
+
+@Singleton
+class FakeAndroidDispositivoFcmRepository @Inject constructor(
+    private val session: InMemorySessionStorage,
+) : DispositivoFcmRepository {
+    private val _estado = MutableStateFlow(EstadoRegistroFcm.INACTIVO)
+    override val estadoSincronizacion: StateFlow<EstadoRegistroFcm> = _estado.asStateFlow()
+
+    var llamadasRegistrar: Int = 0
+    var llamadasActualizarToken: Int = 0
+    var llamadasDesasociar: Int = 0
+    var llamadasProcesarPendiente: Int = 0
+    var llamadasInvalidarPorExpiracion: Int = 0
+    var llamadasMarcarPendiente: Int = 0
+
+    fun reiniciar() {
+        llamadasRegistrar = 0
+        llamadasActualizarToken = 0
+        llamadasDesasociar = 0
+        llamadasProcesarPendiente = 0
+        llamadasInvalidarPorExpiracion = 0
+        llamadasMarcarPendiente = 0
+        _estado.value = EstadoRegistroFcm.INACTIVO
+    }
+
+    override suspend fun registrarDispositivoActual(forzar: Boolean): Result<Unit> {
+        if (session.token().isNullOrBlank()) {
+            _estado.value = EstadoRegistroFcm.RESTRINGIDO_VISITANTE
+            return Result.success(Unit)
+        }
+        llamadasRegistrar++
+        _estado.value = EstadoRegistroFcm.REGISTRADO
+        return Result.success(Unit)
+    }
+
+    override suspend fun actualizarTokenRenovado(nuevoToken: String): Result<Unit> {
+        llamadasActualizarToken++
+        _estado.value = if (session.token().isNullOrBlank()) {
+            EstadoRegistroFcm.RESTRINGIDO_VISITANTE
+        } else {
+            EstadoRegistroFcm.REGISTRADO
+        }
+        return Result.success(Unit)
+    }
+
+    override suspend fun desasociarDispositivoActual(): Result<Unit> {
+        llamadasDesasociar++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return Result.success(Unit)
+    }
+
+    override suspend fun procesarInvalidacionPendiente(): Result<Unit> {
+        llamadasProcesarPendiente++
+        return Result.success(Unit)
+    }
+
+    override suspend fun invalidarPorSesionExpirada(): Result<Unit> {
+        llamadasInvalidarPorExpiracion++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return Result.success(Unit)
+    }
+
+    override fun marcarInvalidacionPendiente() {
+        llamadasMarcarPendiente++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+    }
+
+    override fun limpiarEstadoLocal() {
+        _estado.value = EstadoRegistroFcm.INACTIVO
     }
 }
 
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
-    replaces = [AuthRepositoryModule::class, RecetasRepositoryModule::class, ConnectivityModule::class, FollowModule::class],
+    replaces = [
+        AuthRepositoryModule::class,
+        RecetasRepositoryModule::class,
+        ConnectivityModule::class,
+        FollowModule::class,
+        ContactoModule::class,
+        FcmModule::class,
+    ],
 )
 abstract class FakeTestRepositoriesModule {
+
+    @Binds
+    @Singleton
+    abstract fun bindFcmTokenProvider(impl: FakeAndroidFcmTokenProvider): FcmTokenProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindFcmTokenStorage(impl: FakeAndroidFcmTokenStorage): FcmTokenStorage
+
+    @Binds
+    @Singleton
+    abstract fun bindDispositivoFcmRepository(impl: FakeAndroidDispositivoFcmRepository): DispositivoFcmRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindContactoRepository(impl: FakeAndroidContactoRepository): ContactoRepository
 
     @Binds
     @Singleton

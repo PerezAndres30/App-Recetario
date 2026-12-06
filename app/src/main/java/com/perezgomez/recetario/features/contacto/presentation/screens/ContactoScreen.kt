@@ -60,6 +60,7 @@ import com.perezgomez.recetario.core.ui.components.CampoTexto
 import com.perezgomez.recetario.core.ui.components.HeroCulinarioEditorial
 import com.perezgomez.recetario.core.ui.components.SelloEditorial
 import com.perezgomez.recetario.core.ui.components.SeparadorOndulado
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.contacto.domain.entities.CanalContactoDirecto
 import com.perezgomez.recetario.features.contacto.presentation.intents.ContactoIntentBuilder
 import com.perezgomez.recetario.features.contacto.presentation.viewmodels.ContactoViewModel
@@ -182,8 +183,14 @@ fun ContactoContent(
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            val etiquetaSesion = when {
+                !state.estaAutenticado -> "ACCESO VISITANTE"
+                state.rolUsuario == RolUsuario.EXPLORADOR -> "SESIÓN DE EXPLORADOR"
+                else -> "SESIÓN DE COCINERO"
+            }
+
             HeroCulinarioEditorial(
-                etiquetaSuperior = if (state.estaAutenticado) "SESIÓN DE COCINERO" else "ACCESO VISITANTE",
+                etiquetaSuperior = etiquetaSesion,
                 titulo = "¿Tienes dudas o sugerencias?",
                 subtitulo = "Escríbenos desde el formulario o utiliza nuestros canales directos de atención.",
                 modifier = Modifier.clip(RoundedCornerShape(22.dp)),

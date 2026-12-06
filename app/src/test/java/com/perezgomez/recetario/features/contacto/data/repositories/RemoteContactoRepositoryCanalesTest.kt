@@ -26,7 +26,7 @@ class RemoteContactoRepositoryCanalesTest {
         val canales = repo.obtenerCanalesContacto()
         assertEquals("alexperez071130@gmail.com", canales.correoSoporte)
         assertEquals("+529625996018", canales.telefonoSoporte)
-        assertEquals("529625996018", canales.whatsappSoporte)
+        assertEquals("+529681176457", canales.whatsappSoporte)
     }
 
     @Test
@@ -36,6 +36,6 @@ class RemoteContactoRepositoryCanalesTest {
         val tel = prepararAccion(CanalContactoDirecto.TELEFONO).getOrThrow() as AccionIntentContacto.Telefono
         assertEquals("+529625996018", tel.numero)
         val wa = prepararAccion(CanalContactoDirecto.WHATSAPP).getOrThrow() as AccionIntentContacto.WhatsApp
-        assertEquals("529625996018", wa.numeroE164SinMas)
+        assertEquals("529681176457", wa.numeroE164SinMas)
     }
 }

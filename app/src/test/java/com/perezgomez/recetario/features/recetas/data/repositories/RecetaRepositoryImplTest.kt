@@ -22,6 +22,7 @@ import com.perezgomez.recetario.features.recetas.domain.entities.CambioImagen
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
 import com.perezgomez.recetario.util.FakeRecetaDao
+import com.perezgomez.recetario.util.FakeSeguimientoDao
 import com.perezgomez.recetario.util.FakeSessionStorage
 import com.perezgomez.recetario.util.FakeVisitorStorage
 import java.io.IOException
@@ -45,6 +46,7 @@ class RecetaRepositoryImplTest {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private lateinit var fakeApi: FakeRecetaApiService
     private lateinit var fakeDao: FakeRecetaDao
+    private lateinit var fakeSeguimientoDao: FakeSeguimientoDao
     private lateinit var sessionStorage: FakeSessionStorage
     private lateinit var visitorStorage: FakeVisitorStorage
     private lateinit var repository: RecetaRepositoryImpl
@@ -63,11 +65,19 @@ class RecetaRepositoryImplTest {
     fun setUp() {
         fakeApi = FakeRecetaApiService()
         fakeDao = FakeRecetaDao()
+        fakeSeguimientoDao = FakeSeguimientoDao()
         sessionStorage = FakeSessionStorage()
         visitorStorage = FakeVisitorStorage()
         val apiCaller = ApiCaller(json)
         val visitorManager = VisitorIdentityManager(FakeAuthApiService(), visitorStorage, apiCaller)
-        repository = RecetaRepositoryImpl(fakeApi, fakeDao, sessionStorage, visitorManager, apiCaller)
+        repository = RecetaRepositoryImpl(
+            api = fakeApi,
+            recetaDao = fakeDao,
+            seguimientoDao = fakeSeguimientoDao,
+            sessionStorage = sessionStorage,
+            visitorIdentityManager = visitorManager,
+            apiCaller = apiCaller,
+        )
     }
 
     private fun dto(
@@ -80,6 +90,9 @@ class RecetaRepositoryImplTest {
         ingredientes: List<IngredienteDto> = listOf(IngredienteDto("Tomate", "3", "piezas")),
         pasos: List<String> = listOf("Picar tomate", "Cocinar a fuego lento"),
         actualizadaEn: String = "2026-12-01T10:00:00Z",
+        autorId: String? = null,
+        autorNombre: String? = null,
+        siguiendoAutor: Boolean = false,
     ) = RecetaDto(
         recetaId = id,
         titulo = "R $id",
@@ -95,6 +108,9 @@ class RecetaRepositoryImplTest {
         leDiLike = leDiLike,
         imagenUrl = imagenUrl,
         actualizadaEn = actualizadaEn,
+        autorId = autorId,
+        autorNombre = autorNombre,
+        siguiendoAutor = siguiendoAutor,
     )
 
     @Test
@@ -243,6 +259,49 @@ class RecetaRepositoryImplTest {
         val trasFallo = repository.observarReceta("r1").first()!!
         assertTrue(trasFallo.esFavorito)
         assertEquals(listOf("r1"), repository.observarFavoritos().first().map { it.id })
+    }
+
+    @Test
+    fun listarYObtener_mapeanAutorIdAutorNombreYSiguiendoAutorYSincronizanSeguimientosEnRoom() = runTest {
+        sessionStorage.guardarSesion("jwt-u1", Usuario("u1", "Ana", "ana@test.com"))
+        fakeApi.recetas += dto(
+            id = "r-sofia-1",
+            autorId = "chef-sofia",
+            autorNombre = "Chef Sofía",
+            siguiendoAutor = true,
+        )
+        fakeApi.recetas += dto(
+            id = "r-sofia-2",
+            autorId = "chef-sofia",
+            autorNombre = "Chef Sofía",
+            siguiendoAutor = false,
+        )
+        fakeApi.recetas += dto(
+            id = "r-luis-1",
+            autorId = "chef-luis",
+            autorNombre = "Chef Luis",
+            siguiendoAutor = false,
+        )
+
+        repository.listar(soloMias = false).getOrThrow()
+
+        // El DTO se mapea completo y el estado confirmado se espeja en SeguimientoDao
+        val segSofia = fakeSeguimientoDao.obtenerSeguimiento("USER#u1", "chef-sofia")
+        assertNotNull(segSofia)
+        assertEquals("Chef Sofía", segSofia?.autorNombre)
+        assertNull(fakeSeguimientoDao.obtenerSeguimiento("USER#u1", "chef-luis"))
+
+        val catalogo = repository.observarCatalogo().first().associateBy { it.id }
+        assertEquals("chef-sofia", catalogo["r-sofia-1"]?.autorId)
+        assertEquals("Chef Sofía", catalogo["r-sofia-1"]?.autorNombre)
+        assertTrue(catalogo["r-sofia-1"]?.siguiendoAutor == true)
+        assertFalse(catalogo["r-luis-1"]?.siguiendoAutor == true)
+
+        // Si cambia a Visitante (sin sesión), siguiendoAutor queda en false y no se crea entrada para ANON
+        sessionStorage.limpiar()
+        repository.listar(soloMias = false).getOrThrow()
+        assertNull(fakeSeguimientoDao.obtenerSeguimiento("ANON", "chef-sofia"))
+        assertFalse(repository.observarReceta("r-sofia-1").first()?.siguiendoAutor == true)
     }
 
     // ---- la API distingue "omitido", null y texto en imagenUrl/imagenPublicId ----

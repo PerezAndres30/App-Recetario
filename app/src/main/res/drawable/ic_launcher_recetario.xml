@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícono editorial vectorial de la aplicación Recetario (compatible API 24+). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FF8E213C"
+        android:pathData="M10,0L38,0A10,10 0 0,1 48,10L48,38A10,10 0 0,1 38,48L10,48A10,10 0 0,1 0,38L0,10A10,10 0 0,1 10,0z" />
+    <path
+        android:fillColor="#FFFAF6EE"
+        android:pathData="M15,12h18c1.66,0 3,1.34 3,3v18c0,1.66 -1.34,3 -3,3H15c-1.66,0 -3,-1.34 -3,-3V15c0,-1.66 1.34,-3 3,-3zM16,17v2h16v-2H16zM16,23v2h12v-2H16zM16,29v2h9v-2H16z" />
+</vector>

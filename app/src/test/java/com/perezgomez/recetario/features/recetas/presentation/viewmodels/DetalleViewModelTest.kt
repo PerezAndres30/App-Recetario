@@ -2,11 +2,13 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
 import androidx.lifecycle.SavedStateHandle
 import com.perezgomez.recetario.core.navigation.Rutas
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.RefrescarEstadoSeguimientoUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
@@ -93,6 +95,7 @@ class DetalleViewModelTest {
         auth: FakeAuthRepository = authRepository,
         red: FakeObservadorConectividad = conectividad,
         follow: FakeFollowRepository = followRepository,
+        fcm: com.perezgomez.recetario.util.FakeDispositivoFcmRepository = com.perezgomez.recetario.util.FakeDispositivoFcmRepository(),
     ) = DetalleViewModel(
         observarDetalleUseCase = ObservarDetalleRecetaUseCase(recetaRepository),
         refrescarDetalleUseCase = RefrescarDetalleRecetaUseCase(recetaRepository),
@@ -100,14 +103,22 @@ class DetalleViewModelTest {
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
         eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, auth),
         observarEstadoSeguimientoUseCase = ObservarEstadoSeguimientoUseCase(follow, auth),
+        refrescarEstadoSeguimientoUseCase = RefrescarEstadoSeguimientoUseCase(follow, auth),
         seguirCocineroUseCase = SeguirCocineroUseCase(follow, auth),
         dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(follow, auth),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
         cerrarSesionUseCase = CerrarSesionUseCase(auth),
-        recetaTtsService = fakeTtsService,
-        reconocedorVozEngine = fakeVozEngine,
-        vibradorEngine = fakeVibradorEngine,
-        observadorConectividad = red,
+        desasociarDispositivoFcmUseCase = com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase(
+            fcm,
+            auth,
+            com.perezgomez.recetario.util.FakeNotificadorSistema(),
+        ),
+        observarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ObservarLecturaRecetaUseCase(fakeTtsService),
+        controlarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ControlarLecturaRecetaUseCase(fakeTtsService),
+        observarEstadoVozUseCase = com.perezgomez.recetario.core.hardware.voz.domain.usecase.ObservarEstadoVozUseCase(fakeVozEngine),
+        controlarReconocimientoVozUseCase = com.perezgomez.recetario.core.hardware.voz.domain.usecase.ControlarReconocimientoVozUseCase(fakeVozEngine),
+        controlarVibracionUseCase = com.perezgomez.recetario.core.hardware.vibracion.domain.usecase.ControlarVibracionUseCase(fakeVibradorEngine),
+        observarConectividadUseCase = com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase(red),
         savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to recetaId)),
     )
 
@@ -387,10 +398,10 @@ class DetalleViewModelTest {
         assertTrue(vm.uiState.value.contenido is DetalleContenido.Error)
     }
 
-    // ================= PRUEBAS DE FOLLOW (UNIDAD 4 · FASE 3) =================
+    // ================= PRUEBAS DE FOLLOW (UNIDAD 4 · INTEGRACIÓN REAL) =================
 
     @Test
-    fun follow_cocineroAOtroAutor_seguirYDejarDeSeguirActualizaReactivamenteSinPresentarConfirmacionServidor() = runTest {
+    fun follow_cocineroAOtroAutor_seguirYDejarDeSeguirActualizaReactivamenteConConfirmacionReal() = runTest {
         val vm = crearViewModel("receta-global-100")
         vm.cargar()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
@@ -398,16 +409,18 @@ class DetalleViewModelTest {
         assertTrue(vm.uiState.value.followState.puedeSeguir)
         assertEquals("Chef Sofía", vm.uiState.value.followState.nombreAutor)
         assertFalse(vm.uiState.value.followState.siguiendo)
+        assertFalse(vm.uiState.value.followState.esSimulado)
+        assertTrue(followRepository.llamadasRefrescar >= 1)
 
-        // Seguir
+        // Seguir (respuesta real confirmada por servidor)
         vm.onToggleSeguir()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(1, followRepository.llamadasSeguir)
         assertTrue(vm.uiState.value.followState.siguiendo)
-        assertTrue(vm.uiState.value.followState.esSimulado)
+        assertFalse(vm.uiState.value.followState.esSimulado)
         assertFalse(vm.uiState.value.followState.cargando)
-        assertTrue(vm.uiState.value.mensaje?.contains("simulación local") == true)
+        assertEquals("Siguiendo a Chef Sofía", vm.uiState.value.mensaje)
 
         // Dejar de seguir
         vm.onToggleSeguir()
@@ -416,6 +429,7 @@ class DetalleViewModelTest {
         assertEquals(1, followRepository.llamadasDejarDeSeguir)
         assertFalse(vm.uiState.value.followState.siguiendo)
         assertFalse(vm.uiState.value.followState.cargando)
+        assertEquals("Dejaste de seguir a Chef Sofía", vm.uiState.value.mensaje)
     }
 
     @Test
@@ -452,20 +466,50 @@ class DetalleViewModelTest {
     }
 
     @Test
-    fun follow_visitanteNoAutenticado_restringeAccionYNoInvocaRepositorio() = runTest {
+    fun follow_visitanteNoAutenticado_restringeAccionYNoRealizaNingunaSolicitudDeSeguimiento() = runTest {
         val authVisitante = FakeAuthRepository(null)
         val vm = crearViewModel("receta-global-100", auth = authVisitante)
         vm.cargar()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
+        // Al cargar y al reconectar, el visitante nunca debe consultar ni mutar seguimiento
         assertFalse(vm.uiState.value.followState.puedeSeguir)
+        assertEquals(0, followRepository.llamadasRefrescar)
+        conectividad.establecerConectividad(false)
+        conectividad.establecerConectividad(true)
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, followRepository.llamadasRefrescar)
 
         vm.onToggleSeguir()
         mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
 
         assertEquals(0, followRepository.llamadasSeguir)
+        assertEquals(0, followRepository.llamadasDejarDeSeguir)
         assertFalse(vm.uiState.value.followState.siguiendo)
         assertEquals("Inicia sesión para seguir a otros cocineros.", vm.uiState.value.followState.error)
+    }
+
+    @Test
+    fun follow_exploradorAutenticado_puedeSeguirYDejarDeSeguirOtroAutor() = runTest {
+        val authExplorador = FakeAuthRepository(
+            Usuario("exp-1", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
+        val vm = crearViewModel("receta-global-100", auth = authExplorador)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.followState.puedeSeguir)
+        assertTrue(followRepository.llamadasRefrescar >= 1)
+
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.followState.siguiendo)
+        assertEquals(1, followRepository.llamadasSeguir)
+
+        vm.onToggleSeguir()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.followState.siguiendo)
+        assertEquals(1, followRepository.llamadasDejarDeSeguir)
     }
 
     @Test
@@ -511,5 +555,40 @@ class DetalleViewModelTest {
         assertFalse(vm.uiState.value.sesionExpirada)
         assertTrue(authRepository.haySesion())
         assertEquals("No tienes permisos para realizar esta acción.", vm.uiState.value.mensaje)
+    }
+
+    @Test
+    fun explorador_noPuedeEditarNiEliminarRecetaAunqueLlegueEsPropiaTrue() = runTest {
+        val authExplorador = FakeAuthRepository(
+            Usuario("user-1", "Explorador Luis", "luis@test.com", RolUsuario.EXPLORADOR),
+        )
+        val vm = crearViewModel("receta-propia-200", auth = authExplorador)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertFalse(vm.uiState.value.esPropietarioVerificado)
+        vm.onEliminarClick()
+        assertFalse(vm.uiState.value.confirmandoEliminar)
+        vm.onConfirmarEliminar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(0, recetaRepository.llamadasEliminar)
+    }
+
+    @Test
+    fun error401EnDetalle_revocaTokenFcmYNoRetieneJwt() = runTest {
+        val fcm = com.perezgomez.recetario.util.FakeDispositivoFcmRepository()
+        val vm = crearViewModel("receta-propia-200", fcm = fcm)
+        vm.cargar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        recetaRepository.simularUnauthorized = true
+        vm.onEliminarClick()
+        vm.onConfirmarEliminar()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertTrue(vm.uiState.value.sesionExpirada)
+        assertFalse(authRepository.haySesion())
+        assertEquals(1, fcm.llamadasMarcarPendiente)
+        assertEquals(1, fcm.llamadasInvalidarPorExpiracion)
     }
 }

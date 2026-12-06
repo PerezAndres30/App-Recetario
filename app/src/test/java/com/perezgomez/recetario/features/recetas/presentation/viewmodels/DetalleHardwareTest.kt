@@ -8,6 +8,7 @@ import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCas
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.DejarDeSeguirCocineroUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.ObservarEstadoSeguimientoUseCase
+import com.perezgomez.recetario.features.follow.domain.usecases.RefrescarEstadoSeguimientoUseCase
 import com.perezgomez.recetario.features.follow.domain.usecases.SeguirCocineroUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Ingrediente
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
@@ -76,14 +77,22 @@ class DetalleHardwareTest {
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, authRepository),
         eliminarRecetaPropiaUseCase = EliminarRecetaPropiaUseCase(recetaRepository, authRepository),
         observarEstadoSeguimientoUseCase = ObservarEstadoSeguimientoUseCase(followRepository, authRepository),
+        refrescarEstadoSeguimientoUseCase = RefrescarEstadoSeguimientoUseCase(followRepository, authRepository),
         seguirCocineroUseCase = SeguirCocineroUseCase(followRepository, authRepository),
         dejarDeSeguirCocineroUseCase = DejarDeSeguirCocineroUseCase(followRepository, authRepository),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(authRepository),
         cerrarSesionUseCase = CerrarSesionUseCase(authRepository),
-        recetaTtsService = fakeTtsService,
-        reconocedorVozEngine = fakeVozEngine,
-        vibradorEngine = fakeVibradorEngine,
-        observadorConectividad = conectividad,
+        desasociarDispositivoFcmUseCase = com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase(
+            com.perezgomez.recetario.util.FakeDispositivoFcmRepository(),
+            authRepository,
+            com.perezgomez.recetario.util.FakeNotificadorSistema(),
+        ),
+        observarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ObservarLecturaRecetaUseCase(fakeTtsService),
+        controlarLecturaRecetaUseCase = com.perezgomez.recetario.core.hardware.tts.domain.usecase.ControlarLecturaRecetaUseCase(fakeTtsService),
+        observarEstadoVozUseCase = com.perezgomez.recetario.core.hardware.voz.domain.usecase.ObservarEstadoVozUseCase(fakeVozEngine),
+        controlarReconocimientoVozUseCase = com.perezgomez.recetario.core.hardware.voz.domain.usecase.ControlarReconocimientoVozUseCase(fakeVozEngine),
+        controlarVibracionUseCase = com.perezgomez.recetario.core.hardware.vibracion.domain.usecase.ControlarVibracionUseCase(fakeVibradorEngine),
+        observarConectividadUseCase = com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase(conectividad),
         savedStateHandle = SavedStateHandle(mapOf(Rutas.ARG_ID to receta.id)),
     )
 

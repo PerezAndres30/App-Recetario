@@ -6,7 +6,7 @@ import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 
 fun UsuarioDto.toDomain() = Usuario(
     id = id,
-    nombre = nombre,
-    correo = correo,
+    nombre = nombre.orEmpty(),
+    correo = correo.orEmpty(),
     rol = RolUsuario.fromRaw(rol),
 )

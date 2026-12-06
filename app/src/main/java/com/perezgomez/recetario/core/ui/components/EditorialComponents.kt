@@ -109,8 +109,8 @@ fun SeparadorOndulado(
 fun HeroCulinarioEditorial(
     etiquetaSuperior: String,
     titulo: String,
-    subtitulo: String? = null,
     modifier: Modifier = Modifier,
+    subtitulo: String? = null,
     contenidoExtra: @Composable () -> Unit = {},
 ) {
     Box(
@@ -192,8 +192,8 @@ fun SelloEditorial(
 fun EncabezadoEditorial(
     titulo: String,
     subtitulo: String?,
-    acciones: @Composable () -> Unit = {},
     modifier: Modifier = Modifier,
+    acciones: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = modifier
@@ -513,6 +513,7 @@ fun BarraNavegacionEditorial(
     onIrAMisRecetas: () -> Unit,
     onIrAFavoritos: () -> Unit,
     modifier: Modifier = Modifier,
+    mostrarMisRecetas: Boolean = true,
 ) {
     Surface(
         color = CremaPapel,
@@ -536,13 +537,15 @@ fun BarraNavegacionEditorial(
                     onClick = onIrAExplorar,
                     modifier = Modifier.weight(1f),
                 )
-                ItemNavegacionEditorial(
-                    etiqueta = "Mis recetas",
-                    icono = Icons.AutoMirrored.Filled.MenuBook,
-                    seleccionado = destinoActual == DestinoBarraUsuario.MIS_RECETAS,
-                    onClick = onIrAMisRecetas,
-                    modifier = Modifier.weight(1f),
-                )
+                if (mostrarMisRecetas) {
+                    ItemNavegacionEditorial(
+                        etiqueta = "Mis recetas",
+                        icono = Icons.AutoMirrored.Filled.MenuBook,
+                        seleccionado = destinoActual == DestinoBarraUsuario.MIS_RECETAS,
+                        onClick = onIrAMisRecetas,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 ItemNavegacionEditorial(
                     etiqueta = "Favoritos",
                     icono = Icons.Default.Bookmark,

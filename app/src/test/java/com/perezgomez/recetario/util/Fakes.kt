@@ -12,10 +12,18 @@ import com.perezgomez.recetario.core.hardware.voz.domain.ComandoVoz
 import com.perezgomez.recetario.core.hardware.voz.domain.EstadoVoz
 import com.perezgomez.recetario.core.hardware.voz.domain.ReconocedorVozEngine
 import com.perezgomez.recetario.core.network.ObservadorConectividad
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DispositivoFcmRepository
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.EstadoRegistroFcm
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenProvider
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.FcmTokenStorage
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
 import com.perezgomez.recetario.features.auth.domain.repositories.VisitorStorage
+import com.perezgomez.recetario.features.follow.data.datasources.local.SeguimientoDao
+import com.perezgomez.recetario.features.follow.data.datasources.local.SeguimientoEntity
+import com.perezgomez.recetario.features.follow.domain.entities.CocineroSeguido
 import com.perezgomez.recetario.features.follow.domain.entities.EstadoSeguimiento
 import com.perezgomez.recetario.features.follow.domain.repositories.FollowRepository
 import com.perezgomez.recetario.features.recetas.data.datasources.local.RecetaConEstadoRow
@@ -335,12 +343,25 @@ class FakeProcesadorImagen : ProcesadorImagen {
 class FakeAuthRepository(
     private var usuario: Usuario? = Usuario("user-1", "Chef Ivan", "ivan@test.com"),
 ) : AuthRepository {
+    var ultimoRolRegistrado: RolUsuario? = null
+    var llamadasRegistrar: Int = 0
+
     override fun haySesion(): Boolean = usuario != null
     override fun usuarioActual(): Usuario? = usuario
     override suspend fun iniciarSesion(correo: String, password: String): Result<Usuario> =
         Result.success(usuario ?: Usuario("user-1", "Chef Ivan", correo))
-    override suspend fun registrar(nombre: String, correo: String, password: String): Result<Usuario> =
-        Result.success(Usuario("user-1", nombre, correo))
+    override suspend fun registrar(
+        nombre: String,
+        correo: String,
+        password: String,
+        rol: RolUsuario,
+    ): Result<Usuario> {
+        llamadasRegistrar++
+        ultimoRolRegistrado = rol
+        val nuevo = Usuario("user-1", nombre, correo, rol)
+        usuario = nuevo
+        return Result.success(nuevo)
+    }
     override suspend fun sincronizarPerfil(): Result<Usuario> =
         usuario?.let { Result.success(it) } ?: Result.failure(IllegalStateException("Sin sesión"))
     override fun cerrarSesion() { usuario = null }
@@ -489,15 +510,42 @@ class FakeFollowRepository : FollowRepository {
     var mensajeError: String = "Error simulado al actualizar seguimiento"
     var llamadasSeguir: Int = 0
     var llamadasDejarDeSeguir: Int = 0
+    var llamadasRefrescar: Int = 0
+    var llamadasSincronizar: Int = 0
 
     override fun observarEstadoSeguimiento(cocineroId: String): Flow<EstadoSeguimiento> =
         _seguidos.map { conjunto ->
             EstadoSeguimiento(
                 cocineroId = cocineroId,
                 siguiendo = cocineroId in conjunto,
-                esSimulado = true,
+                esSimulado = false,
             )
         }
+
+    override fun observarSeguidos(): Flow<List<CocineroSeguido>> =
+        _seguidos.map { conjunto ->
+            conjunto.map { CocineroSeguido(autorId = it) }
+        }
+
+    override suspend fun refrescarEstadoSeguimiento(cocineroId: String): Result<EstadoSeguimiento> {
+        llamadasRefrescar++
+        if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
+        if (deberiaFallar) return Result.failure(AppException(mensajeError))
+        return Result.success(
+            EstadoSeguimiento(
+                cocineroId = cocineroId,
+                siguiendo = cocineroId in _seguidos.value,
+                esSimulado = false,
+            ),
+        )
+    }
+
+    override suspend fun sincronizarSeguidos(): Result<List<CocineroSeguido>> {
+        llamadasSincronizar++
+        if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
+        if (deberiaFallar) return Result.failure(AppException(mensajeError))
+        return Result.success(_seguidos.value.map { CocineroSeguido(autorId = it) })
+    }
 
     override suspend fun seguir(cocineroId: String): Result<EstadoSeguimiento> {
         llamadasSeguir++
@@ -505,7 +553,7 @@ class FakeFollowRepository : FollowRepository {
         if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
         if (deberiaFallar) return Result.failure(AppException(mensajeError))
         _seguidos.update { it + cocineroId }
-        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = true, esSimulado = true))
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = true, esSimulado = false))
     }
 
     override suspend fun dejarDeSeguir(cocineroId: String): Result<EstadoSeguimiento> {
@@ -514,7 +562,45 @@ class FakeFollowRepository : FollowRepository {
         if (simularUnauthorized) return Result.failure(UnauthorizedException("Tu sesión expiró."))
         if (deberiaFallar) return Result.failure(AppException(mensajeError))
         _seguidos.update { it - cocineroId }
-        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = false, esSimulado = true))
+        return Result.success(EstadoSeguimiento(cocineroId = cocineroId, siguiendo = false, esSimulado = false))
+    }
+}
+
+/** Implementación en memoria de [SeguimientoDao] para pruebas unitarias JVM. */
+class FakeSeguimientoDao : SeguimientoDao {
+    private val items = MutableStateFlow<Map<Pair<String, String>, SeguimientoEntity>>(emptyMap())
+
+    override fun observarSeguimiento(actorKey: String, autorId: String): Flow<SeguimientoEntity?> =
+        items.map { it[actorKey to autorId] }
+
+    override fun observarSeguidos(actorKey: String): Flow<List<SeguimientoEntity>> =
+        items.map { mapa ->
+            mapa.values
+                .filter { it.actorKey == actorKey }
+                .sortedWith(compareByDescending<SeguimientoEntity> { it.siguiendoDesde }.thenBy { it.autorId })
+        }
+
+    override suspend fun obtenerSeguimiento(actorKey: String, autorId: String): SeguimientoEntity? =
+        items.value[actorKey to autorId]
+
+    override suspend fun upsert(item: SeguimientoEntity) {
+        items.update { it + ((item.actorKey to item.autorId) to item) }
+    }
+
+    override suspend fun upsertTodos(items: List<SeguimientoEntity>) {
+        this.items.update { actual ->
+            val copia = actual.toMutableMap()
+            items.forEach { copia[it.actorKey to it.autorId] = it }
+            copia
+        }
+    }
+
+    override suspend fun eliminar(actorKey: String, autorId: String) {
+        items.update { it - (actorKey to autorId) }
+    }
+
+    override suspend fun eliminarDeActor(actorKey: String) {
+        items.update { mapa -> mapa.filterKeys { (actor, _) -> actor != actorKey } }
     }
 }
 
@@ -536,6 +622,7 @@ class FakeRecetaDao : RecetaDao {
             esFavorito = estado?.esFavorito,
             leDiLike = estado?.leDiLike,
             favorita = estado?.favorita,
+            siguiendoAutor = estado?.siguiendoAutor,
         )
     }
 
@@ -634,6 +721,27 @@ class FakeRecetaDao : RecetaDao {
         state.update { snap ->
             val actual = snap.recetas[recetaId] ?: return@update snap
             snap.copy(recetas = snap.recetas + (recetaId to actual.copy(likesCount = likesCount)))
+        }
+    }
+
+    override suspend fun actualizarSiguiendoPorAutor(actorKey: String, autorId: String, siguiendo: Boolean) {
+        state.update { snap ->
+            val idsAutor = snap.recetas.values.filter { it.autorId == autorId }.map { it.id }.toSet()
+            snap.copy(
+                estados = snap.estados.mapValues { (k, e) ->
+                    if (k.first == actorKey && k.second in idsAutor) e.copy(siguiendoAutor = siguiendo) else e
+                },
+            )
+        }
+    }
+
+    override suspend fun desmarcarSiguiendoDeActor(actorKey: String) {
+        state.update { snap ->
+            snap.copy(
+                estados = snap.estados.mapValues { (k, e) ->
+                    if (k.first == actorKey) e.copy(siguiendoAutor = false) else e
+                },
+            )
         }
     }
 
@@ -758,5 +866,147 @@ class FakeVibradorEngine(
 
     override fun cancelar() {
         cancelado = true
+    }
+}
+
+class FakeNotificadorSistema : com.perezgomez.recetario.core.notificaciones.domain.NotificadorSistema {
+    var llamadasCancelarTodas = 0
+    override fun avisarLikes(nuevos: List<com.perezgomez.recetario.core.notificaciones.domain.LikeNuevo>) = Unit
+    override fun avisarRecomendacion(receta: Receta) = Unit
+    override fun avisarNuevaReceta(recetaId: String?, titulo: String, cuerpo: String) = Unit
+    override fun avisarPushLike(recetaId: String?, titulo: String, cuerpo: String) = Unit
+    override fun cancelarTodas() {
+        llamadasCancelarTodas++
+    }
+}
+
+class FakeFcmTokenProvider(
+    var tokenActual: String = "fcm-token-dispositivo-1234567890",
+    var deberiaFallar: Boolean = false,
+    var deberiaFallarEliminar: Boolean = false,
+    var tokenTrasEliminar: String? = null,
+) : FcmTokenProvider {
+    var llamadasObtener = 0
+    var llamadasEliminar = 0
+
+    override suspend fun obtenerTokenActual(): Result<String> {
+        llamadasObtener++
+        return if (deberiaFallar) {
+            Result.failure(AppException("No se pudo obtener el token FCM."))
+        } else {
+            Result.success(tokenActual)
+        }
+    }
+
+    override suspend fun eliminarTokenLocal(): Result<Unit> {
+        llamadasEliminar++
+        return if (deberiaFallarEliminar) {
+            Result.failure(AppException("No se pudo invalidar el token FCM sin conexión."))
+        } else {
+            tokenTrasEliminar?.let { tokenActual = it }
+            Result.success(Unit)
+        }
+    }
+}
+
+class FakeFcmTokenStorage : FcmTokenStorage {
+    var registrado: String? = null
+    var usuario: String? = null
+    var ultimoConocido: String? = null
+    var pendienteInvalidacion: Boolean = false
+
+    override fun tokenRegistrado(): String? = registrado
+    override fun usuarioAsociado(): String? = usuario
+    override fun ultimoTokenConocido(): String? = ultimoConocido
+    override fun invalidacionPendiente(): Boolean = pendienteInvalidacion
+    override fun guardarUltimoTokenConocido(token: String) { ultimoConocido = token }
+    override fun limpiarUltimoTokenConocido() { ultimoConocido = null }
+    override fun marcarRegistrado(userId: String, token: String) {
+        usuario = userId
+        registrado = token
+        ultimoConocido = token
+        pendienteInvalidacion = false
+    }
+    override fun marcarInvalidacionPendiente(pendiente: Boolean) {
+        pendienteInvalidacion = pendiente
+    }
+    override fun limpiarRegistro() {
+        usuario = null
+        registrado = null
+    }
+}
+
+class FakeDispositivoFcmRepository : DispositivoFcmRepository {
+    private val _estado = MutableStateFlow(EstadoRegistroFcm.INACTIVO)
+    override val estadoSincronizacion: StateFlow<EstadoRegistroFcm> = _estado.asStateFlow()
+
+    var llamadasRegistrar = 0
+    var llamadasActualizarToken = 0
+    var llamadasDesasociar = 0
+    var llamadasProcesarPendiente = 0
+    var llamadasInvalidarPorExpiracion = 0
+    var llamadasMarcarPendiente = 0
+    var llamadasLimpiarLocal = 0
+    var ultimoTokenActualizado: String? = null
+    var deberiaFallar = false
+    var onDesasociar: (() -> Unit)? = null
+
+    override suspend fun registrarDispositivoActual(forzar: Boolean): Result<Unit> {
+        llamadasRegistrar++
+        return if (deberiaFallar) {
+            _estado.value = EstadoRegistroFcm.ERROR
+            Result.failure(AppException("Error simulado al registrar dispositivo"))
+        } else {
+            _estado.value = EstadoRegistroFcm.REGISTRADO
+            Result.success(Unit)
+        }
+    }
+
+    override suspend fun actualizarTokenRenovado(nuevoToken: String): Result<Unit> {
+        llamadasActualizarToken++
+        ultimoTokenActualizado = nuevoToken
+        return if (deberiaFallar) {
+            _estado.value = EstadoRegistroFcm.ERROR
+            Result.failure(AppException("Error simulado al actualizar token"))
+        } else {
+            _estado.value = EstadoRegistroFcm.REGISTRADO
+            Result.success(Unit)
+        }
+    }
+
+    override suspend fun desasociarDispositivoActual(): Result<Unit> {
+        llamadasDesasociar++
+        onDesasociar?.invoke()
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return if (deberiaFallar) {
+            Result.failure(AppException("Error simulado al desasociar dispositivo"))
+        } else {
+            Result.success(Unit)
+        }
+    }
+
+    override suspend fun procesarInvalidacionPendiente(): Result<Unit> {
+        llamadasProcesarPendiente++
+        return if (deberiaFallar) {
+            Result.failure(AppException("Error simulado al procesar invalidación pendiente"))
+        } else {
+            Result.success(Unit)
+        }
+    }
+
+    override suspend fun invalidarPorSesionExpirada(): Result<Unit> {
+        llamadasInvalidarPorExpiracion++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+        return Result.success(Unit)
+    }
+
+    override fun marcarInvalidacionPendiente() {
+        llamadasMarcarPendiente++
+        _estado.value = EstadoRegistroFcm.INACTIVO
+    }
+
+    override fun limpiarEstadoLocal() {
+        llamadasLimpiarLocal++
+        _estado.value = EstadoRegistroFcm.INACTIVO
     }
 }

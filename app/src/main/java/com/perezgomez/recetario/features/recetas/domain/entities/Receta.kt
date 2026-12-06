@@ -30,6 +30,7 @@ data class Receta(
     /** Metadatos opcionales del autor (null mientras el backend no exponga autoría pública). */
     val autorId: String? = null,
     val autorNombre: String? = null,
+    val siguiendoAutor: Boolean = false,
 )
 
 data class ResultadoLike(

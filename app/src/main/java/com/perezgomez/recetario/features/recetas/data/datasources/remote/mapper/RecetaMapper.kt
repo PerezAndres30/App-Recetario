@@ -35,6 +35,9 @@ fun RecetaDto.toDomain() = Receta(
     likesCount = likesCount.coerceAtLeast(0),
     leDiLike = leDiLike,
     esFavorito = esFavorito,
+    autorId = autorId,
+    autorNombre = autorNombre,
+    siguiendoAutor = siguiendoAutor,
 )
 
 fun List<RecetaDto>.toDomainList(): List<Receta> = map { it.toDomain() }

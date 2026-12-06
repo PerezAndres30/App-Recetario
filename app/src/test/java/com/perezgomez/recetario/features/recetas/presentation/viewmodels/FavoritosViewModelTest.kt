@@ -1,5 +1,6 @@
 package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
@@ -10,6 +11,7 @@ import com.perezgomez.recetario.features.recetas.domain.usecases.GetFavoritosUse
 import com.perezgomez.recetario.features.recetas.domain.usecases.ObservarFavoritosUseCase
 import com.perezgomez.recetario.features.recetas.presentation.screens.FavoritosListaUi
 import com.perezgomez.recetario.util.FakeAuthRepository
+import com.perezgomez.recetario.util.FakeDispositivoFcmRepository
 import com.perezgomez.recetario.util.FakeObservadorConectividad
 import com.perezgomez.recetario.util.FakeRecetaRepository
 import com.perezgomez.recetario.util.MainDispatcherRule
@@ -30,6 +32,7 @@ class FavoritosViewModelTest {
 
     private lateinit var recetaRepository: FakeRecetaRepository
     private lateinit var authRepository: FakeAuthRepository
+    private lateinit var fcmRepository: FakeDispositivoFcmRepository
     private lateinit var conectividad: FakeObservadorConectividad
 
     private val propiaFavorita = Receta(
@@ -62,6 +65,7 @@ class FavoritosViewModelTest {
     fun setUp() {
         recetaRepository = FakeRecetaRepository()
         authRepository = FakeAuthRepository(Usuario("user-1", "Ana Sofía", "ana@test.com"))
+        fcmRepository = FakeDispositivoFcmRepository()
         conectividad = FakeObservadorConectividad(conectadoInicial = true)
         recetaRepository.recetas.addAll(listOf(propiaFavorita, ajenaFavorita))
     }
@@ -69,6 +73,7 @@ class FavoritosViewModelTest {
     private fun crearViewModel(
         auth: FakeAuthRepository = authRepository,
         red: FakeObservadorConectividad = conectividad,
+        fcm: FakeDispositivoFcmRepository = fcmRepository,
     ) = FavoritosViewModel(
         observarFavoritosUseCase = ObservarFavoritosUseCase(recetaRepository, auth),
         getFavoritosUseCase = GetFavoritosUseCase(recetaRepository, auth),
@@ -76,7 +81,12 @@ class FavoritosViewModelTest {
         alternarFavoritoUseCase = AlternarFavoritoUseCase(recetaRepository, auth),
         obtenerSesionActualUseCase = ObtenerSesionActualUseCase(auth),
         cerrarSesionUseCase = CerrarSesionUseCase(auth),
-        observadorConectividad = red,
+        desasociarDispositivoFcmUseCase = DesasociarDispositivoFcmUseCase(
+            fcm,
+            auth,
+            com.perezgomez.recetario.util.FakeNotificadorSistema(),
+        ),
+        observarConectividadUseCase = com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase(red),
     )
 
     @Test
@@ -158,5 +168,22 @@ class FavoritosViewModelTest {
 
         assertFalse(vm.uiState.value.sinConexion)
         assertEquals(llamadasAntes + 1, recetaRepository.llamadasListarFavoritos)
+    }
+
+    @Test
+    fun onCerrarSesion_desasociaDispositivoFcmAntesDeCerrarSesion() = runTest {
+        var teniaSesionAlDesasociar = false
+        fcmRepository.onDesasociar = {
+            teniaSesionAlDesasociar = authRepository.haySesion()
+        }
+
+        val vm = crearViewModel()
+        vm.onCerrarSesion()
+        mainDispatcherRule.testDispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(1, fcmRepository.llamadasDesasociar)
+        assertTrue(teniaSesionAlDesasociar)
+        assertFalse(authRepository.haySesion())
+        assertTrue(vm.uiState.value.sesionCerrada)
     }
 }

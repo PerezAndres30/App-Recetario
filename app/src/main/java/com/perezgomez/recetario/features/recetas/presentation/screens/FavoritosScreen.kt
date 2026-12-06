@@ -115,6 +115,7 @@ fun FavoritosScreen(
         nombreUsuario = state.nombreUsuario,
         lista = state.lista,
         actualizando = state.actualizando,
+        mostrarMisRecetas = state.puedeGestionarRecetas,
         snackbarHostState = snackbarHostState,
         onActualizar = viewModel::cargar,
         onReintentar = viewModel::cargar,
@@ -133,6 +134,7 @@ fun FavoritosContent(
     nombreUsuario: String,
     lista: FavoritosListaUi,
     actualizando: Boolean = false,
+    mostrarMisRecetas: Boolean = true,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onActualizar: () -> Unit = {},
     onReintentar: () -> Unit = {},
@@ -204,6 +206,7 @@ fun FavoritosContent(
                 onIrAExplorar = onIrAExplorar,
                 onIrAMisRecetas = onIrAMisRecetas,
                 onIrAFavoritos = {},
+                mostrarMisRecetas = mostrarMisRecetas,
             )
         },
     ) { padding ->

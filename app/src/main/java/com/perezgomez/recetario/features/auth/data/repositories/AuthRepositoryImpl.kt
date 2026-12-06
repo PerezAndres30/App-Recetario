@@ -6,6 +6,7 @@ import com.perezgomez.recetario.features.auth.data.datasources.remote.mapper.toD
 import com.perezgomez.recetario.features.auth.data.datasources.remote.models.LoginRequestDto
 import com.perezgomez.recetario.features.auth.data.datasources.remote.models.RegistroRequestDto
 import com.perezgomez.recetario.features.auth.data.datasources.remote.models.SesionDto
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.auth.domain.entities.Usuario
 import com.perezgomez.recetario.features.auth.domain.repositories.AuthRepository
 import com.perezgomez.recetario.features.auth.domain.repositories.SessionStorage
@@ -21,10 +22,15 @@ class AuthRepositoryImpl @Inject constructor(
     private val apiCaller: ApiCaller,
 ) : AuthRepository {
 
-    override suspend fun registrar(nombre: String, correo: String, password: String): Result<Usuario> {
+    override suspend fun registrar(
+        nombre: String,
+        correo: String,
+        password: String,
+        rol: RolUsuario,
+    ): Result<Usuario> {
         val tokenVisitante = visitorStorage.tokenParaRegistro()
         return apiCaller
-            .call { api.registrar(RegistroRequestDto(nombre, correo, password), tokenVisitante) }
+            .call { api.registrar(RegistroRequestDto(nombre, correo, password, rol.name), tokenVisitante) }
             .map { dto -> guardarSesionYActualizarMigracion(dto, tokenVisitante) }
     }
 

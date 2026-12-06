@@ -3,7 +3,8 @@ package com.perezgomez.recetario.features.recetas.presentation.viewmodels
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.perezgomez.recetario.core.domain.error.UnauthorizedException
-import com.perezgomez.recetario.core.network.ObservadorConectividad
+import com.perezgomez.recetario.core.domain.usecase.ObservarConectividadUseCase
+import com.perezgomez.recetario.core.notificaciones.domain.fcm.DesasociarDispositivoFcmUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.CerrarSesionUseCase
 import com.perezgomez.recetario.features.auth.domain.usecases.ObtenerSesionActualUseCase
 import com.perezgomez.recetario.features.recetas.domain.entities.Receta
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @HiltViewModel
 class FavoritosViewModel @Inject constructor(
@@ -30,14 +32,18 @@ class FavoritosViewModel @Inject constructor(
     private val alternarFavoritoUseCase: AlternarFavoritoUseCase,
     private val obtenerSesionActualUseCase: ObtenerSesionActualUseCase,
     private val cerrarSesionUseCase: CerrarSesionUseCase,
-    private val observadorConectividad: ObservadorConectividad,
+    private val desasociarDispositivoFcmUseCase: DesasociarDispositivoFcmUseCase,
+    private val observarConectividadUseCase: ObservarConectividadUseCase,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        FavoritosUiState(
-            nombreUsuario = obtenerSesionActualUseCase().usuario?.nombre.orEmpty(),
-            sinConexion = !observadorConectividad.estaConectado.value,
-        ),
+        obtenerSesionActualUseCase().let { sesion ->
+            FavoritosUiState(
+                nombreUsuario = sesion.usuario?.nombre.orEmpty(),
+                puedeGestionarRecetas = sesion.autenticado && sesion.usuario?.rol?.puedeGestionarRecetas == true,
+                sinConexion = !observarConectividadUseCase.estaConectado.value,
+            )
+        },
     )
     val uiState: StateFlow<FavoritosUiState> = _uiState.asStateFlow()
 
@@ -49,12 +55,12 @@ class FavoritosViewModel @Inject constructor(
 
     init {
         viewModelScope.launch {
-            observadorConectividad.estaConectado.collect { conectado ->
+            observarConectividadUseCase.estaConectado.collect { conectado ->
                 _uiState.update { it.copy(sinConexion = !conectado) }
             }
         }
         viewModelScope.launch {
-            observadorConectividad.reconexion.collect {
+            observarConectividadUseCase.reconexion.collect {
                 if (haSolicitadoCarga && obtenerSesionActualUseCase().autenticado && !_uiState.value.actualizando) {
                     cargar()
                 }
@@ -92,6 +98,7 @@ class FavoritosViewModel @Inject constructor(
                 lista = if (yaHayDatos) it.lista else FavoritosListaUi.Cargando,
                 actualizando = true,
                 nombreUsuario = sesion.usuario?.nombre.orEmpty(),
+                puedeGestionarRecetas = sesion.usuario?.rol?.puedeGestionarRecetas == true,
                 sesionExpirada = false,
             )
         }
@@ -216,20 +223,34 @@ class FavoritosViewModel @Inject constructor(
 
     fun onMensajeMostrado() = _uiState.update { it.copy(mensaje = null) }
 
+    private var cerrandoSesion: Boolean = false
+
     fun onCerrarSesion() {
+        if (cerrandoSesion) return
+        cerrandoSesion = true
         syncJob?.cancel()
         observacionJob?.cancel()
         sesionObservada = null
         sincronizacionCompletada = false
-        cerrarSesionUseCase()
-        _uiState.update {
-            it.copy(
-                lista = FavoritosListaUi.Vacia,
-                nombreUsuario = "",
-                likesEnProceso = emptySet(),
-                favoritosEnProceso = emptySet(),
-                sesionCerrada = true,
-            )
+
+        viewModelScope.launch {
+            val desasociacionCompletada = withTimeoutOrNull(TIMEOUT_DESASOCIAR_FCM_MS) {
+                desasociarDispositivoFcmUseCase()
+            }
+            if (desasociacionCompletada == null) {
+                desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
+            }
+            cerrarSesionUseCase()
+            cerrandoSesion = false
+            _uiState.update {
+                it.copy(
+                    lista = FavoritosListaUi.Vacia,
+                    nombreUsuario = "",
+                    likesEnProceso = emptySet(),
+                    favoritosEnProceso = emptySet(),
+                    sesionCerrada = true,
+                )
+            }
         }
     }
 
@@ -272,7 +293,9 @@ class FavoritosViewModel @Inject constructor(
         syncJob?.cancel()
         observacionJob?.cancel()
         sesionObservada = null
+        desasociarDispositivoFcmUseCase.marcarInvalidacionPendiente()
         cerrarSesionUseCase()
+        viewModelScope.launch { desasociarDispositivoFcmUseCase.porSesionExpirada() }
         _uiState.update {
             it.copy(
                 lista = FavoritosListaUi.Vacia,
@@ -296,5 +319,9 @@ class FavoritosViewModel @Inject constructor(
         return FavoritosListaUi.Contenido(
             contenido.recetas.map { if (it.id == recetaId) transformar(it) else it },
         )
+    }
+
+    private companion object {
+        const val TIMEOUT_DESASOCIAR_FCM_MS = 3_000L
     }
 }

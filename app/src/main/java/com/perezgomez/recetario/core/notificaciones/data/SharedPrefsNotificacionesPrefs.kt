@@ -32,4 +32,14 @@ class SharedPrefsNotificacionesPrefs @Inject constructor(
     override fun guardarRecomendadas(userId: String, ids: Set<String>) {
         prefs.edit().putStringSet("reco_$userId", ids.toSet()).apply()
     }
+
+    override fun yaNotificadoPushReciente(clave: String, ventanaMs: Long, ahoraMs: Long): Boolean {
+        val ultimo = prefs.getLong("push_ts_$clave", -1L)
+        if (ultimo <= 0L) return false
+        return (ahoraMs - ultimo) in 0L..ventanaMs
+    }
+
+    override fun registrarPushReciente(clave: String, ahoraMs: Long) {
+        prefs.edit().putLong("push_ts_$clave", ahoraMs).apply()
+    }
 }

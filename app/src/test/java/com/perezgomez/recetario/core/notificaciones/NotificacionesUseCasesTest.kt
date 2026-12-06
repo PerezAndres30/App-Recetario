@@ -19,17 +19,31 @@ import org.junit.Test
 private class FakeNotificador : NotificadorSistema {
     val likes = mutableListOf<List<LikeNuevo>>()
     val recomendaciones = mutableListOf<Receta>()
+    val nuevasRecetasPush = mutableListOf<Triple<String?, String, String>>()
+    val likesPush = mutableListOf<Triple<String?, String, String>>()
     override fun avisarLikes(nuevos: List<LikeNuevo>) { likes.add(nuevos) }
     override fun avisarRecomendacion(receta: Receta) { recomendaciones.add(receta) }
+    override fun avisarNuevaReceta(recetaId: String?, titulo: String, cuerpo: String) {
+        nuevasRecetasPush.add(Triple(recetaId, titulo, cuerpo))
+    }
+    override fun avisarPushLike(recetaId: String?, titulo: String, cuerpo: String) {
+        likesPush.add(Triple(recetaId, titulo, cuerpo))
+    }
 }
 
 private class FakePrefs : NotificacionesPrefs {
     val likes = mutableMapOf<String, Map<String, Int>>()
     val reco = mutableMapOf<String, Set<String>>()
+    val pushRecientes = mutableMapOf<String, Long>()
     override fun likesConocidos(userId: String) = likes[userId]
     override fun guardarLikesConocidos(userId: String, likes: Map<String, Int>) { this.likes[userId] = likes }
     override fun recomendadas(userId: String) = reco[userId].orEmpty()
     override fun guardarRecomendadas(userId: String, ids: Set<String>) { reco[userId] = ids }
+    override fun yaNotificadoPushReciente(clave: String, ventanaMs: Long, ahoraMs: Long): Boolean {
+        val ultimo = pushRecientes[clave] ?: return false
+        return (ahoraMs - ultimo) in 0L..ventanaMs
+    }
+    override fun registrarPushReciente(clave: String, ahoraMs: Long) { pushRecientes[clave] = ahoraMs }
 }
 
 private fun receta(

@@ -1,6 +1,7 @@
 package com.perezgomez.recetario.features.contacto.presentation.screens
 
 import androidx.compose.runtime.Immutable
+import com.perezgomez.recetario.features.auth.domain.entities.RolUsuario
 import com.perezgomez.recetario.features.contacto.domain.entities.AccionIntentContacto
 
 @Immutable
@@ -17,6 +18,7 @@ data class ContactoErroresUi(
 @Immutable
 data class ContactoUiState(
     val estaAutenticado: Boolean = false,
+    val rolUsuario: RolUsuario? = null,
     val nombre: String = "",
     val correo: String = "",
     val asunto: String = "",
